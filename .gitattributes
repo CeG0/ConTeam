@@ -1,0 +1,2 @@
+# Language catalogues are generated with LF and verified byte-for-byte by scripts/i18n.mjs
+src/shared/locales/*.json text eol=lf
