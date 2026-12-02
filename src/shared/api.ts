@@ -1,0 +1,232 @@
+import type { AppLanguage } from './i18n'
+import type {
+  AiChatStartResult,
+  AiDiagnostic,
+  AiModelsResult,
+  AiStreamChunk,
+  AiStreamDone,
+  AiStreamError,
+  AiTestResult,
+  AnalysisKind,
+  AssetUpsertInput,
+  AuthStatus,
+  BackupEntry,
+  ChangePasswordInput,
+  ConKind,
+  RecipeInput,
+  FoodBeaconInput,
+  LoginInput,
+  NavigatePayload,
+  PetAction,
+  PetRuntime,
+  PetSettings,
+  PlanUpsertInput,
+  PublicState,
+  RefreshResult,
+  RegisterInput,
+  ResetPasswordInput,
+  SettingsUpdate,
+  TickerSearchResult,
+  TransactionInput,
+  UpdateSecurityInput
+} from './types'
+
+export interface AuthResult {
+  ok: boolean
+  error?: string
+  state?: PublicState
+}
+
+export interface SecurityQuestionResult {
+  ok: boolean
+  question?: string
+  error?: string
+}
+
+export interface BasicResult {
+  ok: boolean
+  error?: string
+}
+
+export interface AnalysisResult extends BasicResult {
+  text?: string
+  state?: PublicState
+}
+
+export interface ExportResult extends BasicResult {
+  path?: string
+}
+
+export interface ImportResult extends BasicResult {
+  state?: PublicState
+}
+
+export interface UnlockResult extends BasicResult {
+  state?: PublicState
+}
+
+export interface AiPreviewResult {
+  systemPrompt: string
+  scope: import('./types').AiDataScope
+  historyCount: number
+  warnings: string[]
+}
+
+export interface BackupRestoreResult extends BasicResult {
+  state?: PublicState
+}
+
+export interface ChooseImageResult extends BasicResult {
+  imageUrl?: string
+}
+
+export interface OccurrenceUpdateInput {
+  planId: string
+  date: string
+  status: 'pending' | 'done' | 'skipped' | 'cancelled' | 'postponed'
+  note?: string
+  reason?: string
+  postponedTo?: string
+}
+
+export interface PlanRecordInput {
+  planId: string
+  date: string
+  mode: 'advance' | 'complete' | 'edit'
+  /** Conflicts are rejected rather than overwriting newer edits. */
+  expectedUpdatedAt?: string
+  note?: string
+  progress: Array<{ id: string; text: string }>
+  newProgress?: string
+}
+
+export interface ConTeamApi {
+  auth: {
+    status(): Promise<AuthStatus>
+    register(input: RegisterInput): Promise<AuthResult>
+    login(input: LoginInput): Promise<AuthResult>
+    logout(): Promise<void>
+    lock(): Promise<void>
+    unlock(password: string): Promise<UnlockResult>
+    changePassword(input: ChangePasswordInput): Promise<BasicResult>
+    securityQuestion(username: string): Promise<SecurityQuestionResult>
+    resetPassword(input: ResetPasswordInput): Promise<AuthResult>
+    updateSecurity(input: UpdateSecurityInput): Promise<BasicResult>
+  }
+  state: {
+    get(): Promise<PublicState | null>
+    updateSettings(update: SettingsUpdate): Promise<PublicState>
+  }
+  assets: {
+    upsert(input: AssetUpsertInput): Promise<PublicState>
+    remove(id: string): Promise<PublicState>
+    openPlatform(id: string): Promise<void>
+  }
+  finance: {
+    addTransaction(input: TransactionInput): Promise<PublicState>
+    deleteTransaction(id: string): Promise<PublicState>
+    generateAnalysis(kind: AnalysisKind): Promise<AnalysisResult>
+    clearChat(con?: ConKind): Promise<PublicState>
+    newChat(con?: ConKind): Promise<PublicState>
+    restoreArchive(id: string): Promise<PublicState>
+    deleteArchive(id: string): Promise<PublicState>
+    clearAnalyses(): Promise<PublicState>
+  }
+  market: {
+    search(query: string): Promise<TickerSearchResult[]>
+    refresh(): Promise<RefreshResult>
+    refreshFx(): Promise<PublicState>
+  }
+  plans: {
+    upsert(input: PlanUpsertInput): Promise<PublicState>
+    remove(id: string): Promise<PublicState>
+    toggleCheckin(
+      planId: string,
+      date: string,
+      done: boolean
+    ): Promise<PublicState>
+    setOccurrence(input: OccurrenceUpdateInput): Promise<PublicState>
+    updateNote(planId: string, date: string, note: string): Promise<PublicState>
+    saveRecord(input: PlanRecordInput): Promise<PublicState>
+    cancelFuture(planId: string, fromDate?: string): Promise<PublicState>
+  }
+  diet: {
+    saveRecipe(input: RecipeInput): Promise<PublicState>
+    saveBeacon(input: FoodBeaconInput): Promise<PublicState>
+    chooseImage(): Promise<ChooseImageResult>
+  }
+  reminders: {
+    testDaily(): Promise<void>
+    testPeriodic(): Promise<void>
+    snooze(minutes?: number): Promise<void>
+    muteToday(): Promise<void>
+    unmuteToday(): Promise<void>
+  }
+  notifications: {
+    markRead(ids?: string[], all?: boolean): Promise<PublicState>
+    clear(): Promise<PublicState>
+  }
+  backups: {
+    list(): Promise<BackupEntry[]>
+    create(): Promise<BackupEntry[]>
+    restore(name: string): Promise<BackupRestoreResult>
+  }
+  report: {
+    prepare(
+      options: import('./reportTypes').ReportOptions
+    ): Promise<import('./reportTypes').ReportPrepareResult>
+    save(token: string): Promise<import('./reportTypes').ReportSaveResult>
+    discard(token: string): Promise<void>
+  }
+  ai: {
+    saveConfig(update: NonNullable<SettingsUpdate['ai']>): Promise<PublicState>
+    test(): Promise<AiTestResult>
+    listModels(): Promise<AiModelsResult>
+    diagnostics(): Promise<AiDiagnostic[]>
+    preview(con?: ConKind): Promise<AiPreviewResult>
+    send(text: string, con?: ConKind): Promise<AiChatStartResult>
+    clearMemory(con: ConKind): Promise<PublicState>
+    summarizeMemory(con: ConKind): Promise<AnalysisResult>
+    abort(requestId: string): Promise<void>
+  }
+  pet: {
+    runtime(): Promise<PetRuntime>
+    context(): Promise<PetRuntime>
+    update(update: Partial<PetSettings>): Promise<PublicState>
+    action(action: PetAction): Promise<void>
+    clearBubble(): Promise<void>
+    chooseImage(): Promise<ChooseImageResult>
+    contextMenu(): Promise<void>
+    dragStart(): Promise<void>
+    dragMove(): void
+    dragEnd(): Promise<void>
+    setIgnore(ignore: boolean): Promise<void>
+    hide(): Promise<void>
+    show(): Promise<void>
+  }
+  app: {
+    language(): Promise<AppLanguage>
+    version(): Promise<string>
+    openDataFolder(): Promise<void>
+    exportData(): Promise<ExportResult>
+    importData(): Promise<ImportResult>
+    quit(): Promise<void>
+    openMain(): Promise<void>
+    navigate(payload: NavigatePayload): Promise<void>
+    seedDemoSnapshots(): Promise<PublicState>
+  }
+  events: {
+    onState(callback: (state: PublicState) => void): () => void
+    onAuthChanged(callback: (status: AuthStatus) => void): () => void
+    onAiChunk(callback: (event: AiStreamChunk) => void): () => void
+    onAiDone(callback: (event: AiStreamDone) => void): () => void
+    onAiError(callback: (event: AiStreamError) => void): () => void
+    onPetBubble(
+      callback: (event: { bubble: import('./types').PetBubble }) => void
+    ): () => void
+    onPetRuntime(
+      callback: (runtime: import('./types').PetRuntime) => void
+    ): () => void
+    onNavigate(callback: (payload: NavigatePayload) => void): () => void
+  }
+}
