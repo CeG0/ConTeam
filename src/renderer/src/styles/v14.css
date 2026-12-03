@@ -1,0 +1,388 @@
+.plan-project-tag {
+  display: inline-block;
+  margin-left: 8px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.plan-project-filter { margin-bottom: 16px; }
+.plan-progress-editor { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.plan-progress-editor .btn { margin-top: 6px; }
+.plan-summary-preview p, .plan-history-note, .completion-card .plan-main > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.plan-summary-preview { padding: 12px; background: var(--panel-soft); border-radius: 8px; }
+.plan-summary-preview summary { cursor: pointer; font-size: 13px; }
+.plan-summary-preview p { font-size: 12px; margin-top: 10px; }
+.diet-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.diet-page .page-toolbar {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.diet-page .segmented button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.diet-stats {
+  display: flex;
+  gap: 28px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.diet-stats strong {
+  color: var(--text);
+  font-size: 20px;
+  margin-right: 4px;
+}
+.diet-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 370px;
+  gap: 22px;
+  align-items: start;
+}
+.diet-library {
+  min-width: 0;
+}
+.diet-filter {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.diet-filter > .input:first-child {
+  flex: 1;
+}
+.diet-filter > select {
+  width: 130px;
+}
+.diet-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.food-card {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 16px;
+  overflow: hidden;
+  min-width: 0;
+}
+.food-card-photo {
+  aspect-ratio: 16 / 9;
+  background: var(--panel-soft);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.food-card-photo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.food-card-photo > .badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.food-card-body {
+  padding: 17px;
+}
+.food-card h3 {
+  font-size: 17px;
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+.food-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.food-tags span {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.food-method,
+.food-ingredients {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.food-ingredients {
+  color: var(--text);
+  -webkit-line-clamp: 2;
+  margin-bottom: 8px;
+}
+.food-card-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 16px;
+}
+.food-rating {
+  display: flex;
+  gap: 4px;
+  color: #e76c76;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.food-rating span {
+  font-size: 12px;
+  margin-left: 6px;
+  color: var(--muted);
+}
+.food-address {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-soft);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.food-address svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+.diet-editor-top {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 22px;
+}
+.diet-editor-image {
+  display: flex;
+  gap: 8px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: var(--panel-soft);
+  border-radius: 10px;
+}
+.diet-editor-image > img {
+  width: 196px;
+  height: 130px;
+  object-fit: contain;
+}
+.diet-editor-fields {
+  min-width: 0;
+}
+.diet-tag-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.diet-tag-picks button {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel-soft);
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 11px;
+  cursor: pointer;
+}
+.diet-advisor {
+  min-width: 0;
+}
+.diet-advisor .ai-chat-card {
+  min-height: 500px;
+}
+.diet-advisor .form-tip {
+  margin-top: 12px;
+  line-height: 1.8;
+}
+.recipe-history details {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.recipe-history summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.recipe-history summary > span:last-child {
+  color: var(--muted);
+  margin-left: auto;
+}
+.recipe-history p {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.recipe-history h4 {
+  margin: 12px 0 5px;
+}
+.memory-access-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 16px 0;
+}
+.memory-access-table th,
+.memory-access-table td {
+  text-align: center;
+  border: 1px solid var(--line);
+  padding: 10px 5px;
+}
+.memory-access-table th {
+  background: var(--panel-soft);
+}
+.memory-access-table input,
+.diet-check input,
+.diet-selection-list input {
+  accent-color: var(--primary);
+  width: 15px;
+  height: 15px;
+}
+.memory-summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+  font: inherit;
+  line-height: 1.8;
+  font-size: 12px;
+}
+.memory-frequency-action {
+  display: flex;
+  align-items: end;
+  padding-bottom: 2px;
+}
+.diet-report-layout {
+  display: grid;
+  grid-template-columns: 370px minmax(0, 1fr);
+  gap: 22px;
+}
+.diet-report-options {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.diet-report-options .report-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.diet-report-options .report-checks label,
+.diet-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.diet-selection-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+.diet-selection-head strong {
+  margin-right: auto;
+}
+.diet-selection-head button {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 11px;
+}
+.diet-selection-list {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-height: 170px;
+  padding: 8px 10px;
+  overflow: auto;
+}
+.diet-selection-list label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 0;
+  font-size: 12px;
+}
+.diet-selection-list label.excluded {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.diet-report-preview {
+  min-width: 0;
+}
+.diet-report-preview iframe {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: 100%;
+  height: 600px;
+  background: white;
+}
+.diet-report-preview .report-placeholder {
+  min-height: 420px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}
+@media (max-width: 1250px) {
+  .diet-layout {
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
+  .diet-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 1000px) {
+  .diet-layout,
+  .diet-report-layout {
+    grid-template-columns: 1fr;
+  }
+  .diet-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .diet-card-grid,
+  .diet-editor-top {
+    grid-template-columns: 1fr;
+  }
+  .diet-stats {
+    gap: 12px;
+  }
+}

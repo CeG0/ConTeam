@@ -1,0 +1,26 @@
+.amount-eye { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:28px; height:28px; margin:0 3px; padding:4px; border:0; border-radius:7px; background:transparent; color:var(--muted); vertical-align:middle; cursor:pointer; }
+.amount-eye:hover { color:var(--primary); background:var(--primary-soft); }
+.amount-eye:focus-visible, .stat-open:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.summary-label { display:flex; align-items:center; justify-content:space-between; }
+.asset-amount { display:flex; align-items:center; justify-content:flex-end; }
+.private-region[data-amount-hidden='false'].analysis-text, body.hide-amounts .private-region[data-amount-hidden='false'].analysis-text, body.hide-amounts .private-region[data-amount-hidden='false'] .echart { filter:none; user-select:auto; }
+.private-region[data-amount-hidden='true'].analysis-text { filter:blur(6px); user-select:none; }
+.amount-placeholder { display:grid; place-content:center; min-height:180px; color:var(--muted); background:var(--panel-soft); border-radius:12px; }
+.chart-grid .card-actions, .charts-page .card-actions { flex-wrap:wrap; justify-content:flex-end; }
+.charts-page .card-actions .field { margin:0; min-width:105px; }
+.chart-toolbar { flex-wrap:wrap; gap:12px; }
+.stat-open { display:flex; align-items:center; gap:12px; width:100%; height:100%; padding:0; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; border-radius:10px; }
+.stat-open>div:not(.week-bars) { display:flex; flex-direction:column; gap:5px; }
+.plan-stat:has(.stat-open):hover { border-color:var(--primary); }
+.stats-plan-list { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:12px; max-height:55vh; overflow:auto; }
+.stats-plan-list li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px; border:1px solid var(--line); border-radius:12px; }
+.stats-plan-list li>div { flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere; }
+.stats-plan-list li span { color:var(--muted); font-size:12px; }
+.stats-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.stats-achievement { color:var(--primary); font-size:20px; font-weight:700; }
+.stats-data { max-height:280px; overflow:auto; }
+@media(max-width:900px){ .stats-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } .chart-grid .card-head { flex-wrap:wrap; gap:10px; } }
+
+body.hide-amounts .private-region[data-amount-hidden='false'] { filter:none; user-select:auto; }
+.private-region[data-amount-hidden='true'].chat-bubble { filter:blur(6px); user-select:none; }
+body.hide-amounts .plan-completion-chart .echart { filter:none; user-select:auto; }

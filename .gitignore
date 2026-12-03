@@ -1,0 +1,19 @@
+node_modules/
+out/
+release/
+dist/
+coverage/
+*.log
+npm-debug.log*
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+*.local
+.dev-*.png
+.cdp-*.png
+.screen-*.png
+
+# Generated release submission files
+submission/

@@ -1,0 +1,458 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+const harness = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: any[]) => any>(),
+  sequence: 0
+}))
+vi.mock('electron', () => ({
+  app: { getPath: () => '/unused', getVersion: () => '1.4.0' },
+  ipcMain: {
+    on: vi.fn(),
+    handle: (channel: string, handler: (...args: any[]) => any) =>
+      harness.handlers.set(channel, handler)
+  },
+  net: { fetch: vi.fn() },
+  dialog: {},
+  nativeImage: {},
+  shell: { openExternal: vi.fn(async () => {}) }
+}))
+vi.mock('../src/main/paths', () => ({
+  userDataDir: () => '/unused',
+  paths: {
+    data: () => '/unused/data.json',
+    dataBackup: () => '/unused/data.bak',
+    backupsDir: () => '/unused/backups'
+  },
+  ensureDataDirs: async () => {}
+}))
+vi.mock('../src/main/util', () => ({
+  readJsonFile: async () => null,
+  writeJsonAtomic: async () => {},
+  randomId: (prefix = '') => `${prefix}${++harness.sequence}`,
+  asErrorMessage: (error: Error) => error.message
+}))
+vi.mock('../src/main/security', () => ({
+  encryptSecret: () => 'enc:test',
+  decryptSecret: () => 'test-key',
+  maskSecret: () => '****'
+}))
+vi.mock('../src/main/windows', () => ({
+  sendToAll: vi.fn(),
+  navigateMain: vi.fn()
+}))
+import { net, shell } from 'electron'
+import { addDays, localDateKey, buildPlanSummary } from '../src/shared/plans'
+import { completionSummary } from '../src/shared/planRecords'
+import { migratePersistedData } from '../src/main/migrations'
+import { sanitizeStateForBackup } from '../src/shared/backup'
+import { registerIpcHandlers, type IpcDeps } from '../src/main/ipc'
+import { StoreService } from '../src/main/store'
+import { AiService } from '../src/main/ai'
+import { chatContextKey } from '../src/shared/memory'
+
+const response = (text: string) =>
+  new Response(
+    JSON.stringify({
+      choices: [{ message: { content: text }, finish_reason: 'stop' }]
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } }
+  )
+const summaryReply =
+  '用户明确偏好少油、少盐；希望通过保存的食谱安排每日营养搭配。'
+
+function setup() {
+  const store = new StoreService()
+  const session = { username: 'qa', locked: false }
+  const event = {
+    senderFrame: { url: 'file:///app/index.html' },
+    sender: { id: 1, send: vi.fn(), isDestroyed: () => false }
+  }
+  registerIpcHandlers({
+    store,
+    session,
+    ai: new AiService(),
+    pet: { pushRuntime: vi.fn(), applySettings: async () => {} },
+    auth: {},
+    scheduler: {},
+    backups: {},
+    reports: { clear: vi.fn() },
+    quitApp: vi.fn()
+  } as unknown as IpcDeps)
+  const invoke = (channel: string, ...args: unknown[]): Promise<any> =>
+    Promise.resolve(harness.handlers.get(channel)!(event, ...args))
+  const send = async (text: string, con = 'diet') => {
+    const result = await invoke('ai:send', text, con)
+    if (result.error) throw new Error(result.error)
+    await vi.waitFor(() =>
+      expect(
+        event.sender.send.mock.calls.some(
+          ([channel, payload]) =>
+            channel === 'ai:done' && payload.requestId === result.requestId
+        )
+      ).toBe(true)
+    )
+  }
+  return { store, session, event, invoke, send }
+}
+
+beforeEach(() => {
+  harness.handlers.clear()
+  vi.clearAllMocks()
+  vi.mocked(net.fetch).mockImplementation(async (_url, init) => {
+    const request = JSON.parse(init?.body as string)
+    const summary = request.messages[0]?.content.includes('记忆整理器')
+    return response(
+      summary
+        ? summaryReply
+        : '这是一段完整的离线模拟顾问回复，用于验证真实的 IPC、AI 解析和本地保存流程。'
+    )
+  })
+})
+
+describe('real IPC and service integration with a simulated AI transport', () => {
+  it('links a transaction, rejects an overdraft, reverses it and protects the account', async () => {
+    const { invoke, store } = setup()
+    await invoke('settings:update', { displayCurrency: 'CNY' })
+    let state = await invoke('assets:upsert', {
+      name: '工资卡',
+      type: 'savings',
+      amount: 1000,
+      meta: { kind: 'savings', bank: '测试银行', savingsType: '活期' }
+    })
+    const accountId = state.assets[0].id
+    state = await invoke('finance:add-transaction', {
+      date: '2026-11-29',
+      type: 'expense',
+      category: '餐饮',
+      amount: 60,
+      accountId
+    })
+    expect(state.assets[0].amountCNY).toBe(940)
+    expect(state.derived.totalCNY).toBe(940)
+    await expect(
+      invoke('finance:add-transaction', {
+        date: '2026-11-29',
+        type: 'expense',
+        amount: 2000,
+        accountId
+      })
+    ).rejects.toThrow('余额不足')
+    await expect(invoke('assets:remove', accountId)).rejects.toThrow('关联流水')
+    expect(store.get().assets[0].amountCNY).toBe(940)
+    state = await invoke('finance:delete-transaction', state.transactions[0].id)
+    expect(state.assets[0].amountCNY).toBe(1000)
+  })
+  it('persists diet records and enforces the application lock on diet writes', async () => {
+    const { invoke, session } = setup()
+    let state = await invoke('diet:save-recipe', {
+      name: '清蒸鱼',
+      tags: ['荤菜'],
+      ingredients: '鱼',
+      method: '清蒸',
+      notes: '',
+      status: 'active'
+    })
+    state = await invoke('diet:save-recipe', {
+      ...state.diet.recipes[0],
+      status: 'retired'
+    })
+    expect(state.diet.revisions.map((item: any) => item.action)).toEqual([
+      'create',
+      'retire'
+    ])
+    session.locked = true
+    await expect(
+      invoke('diet:save-beacon', {
+        name: '店',
+        address: '地址',
+        rating: 5,
+        notes: '',
+        status: 'active'
+      })
+    ).rejects.toThrow('锁定')
+  })
+  it('summarizes exactly after the configured number of successful exchanges', async () => {
+    const { invoke, send, store } = setup()
+    await invoke('ai:save-config', {
+      apiKey: 'dummy',
+      consent: true,
+      autoDaily: false,
+      dataScope: { history: true },
+      memory: { enabled: true, summaryEvery: 2 }
+    })
+    await send('我喜欢少油的菜')
+    expect(store.get().aiMemories.diet.summary).toBe('')
+    expect(store.get().aiMemories.diet.pending).toHaveLength(2)
+    await send('我也希望少盐')
+    await vi.waitFor(() =>
+      expect(store.get().aiMemories.diet.summary).toBe(summaryReply)
+    )
+    expect(store.get().aiMemories.diet.pending).toHaveLength(0)
+    expect(store.get().chat.every((item) => item.con === 'diet')).toBe(true)
+    expect((await invoke('ai:preview-context', 'diet')).systemPrompt).toContain(
+      summaryReply
+    )
+  })
+  it('clears memory on permission changes and does not resend incompatible old conversations', async () => {
+    const { invoke, send, store } = setup()
+    await invoke('ai:save-config', {
+      apiKey: 'dummy',
+      consent: true,
+      dataScope: { history: true },
+      memory: { enabled: true, summaryEvery: 2 }
+    })
+    await send('第一轮')
+    await send('第二轮')
+    await vi.waitFor(() =>
+      expect(store.get().aiMemories.diet.summary).toBe(summaryReply)
+    )
+    await invoke('ai:save-config', {
+      memory: { dataAccess: { diet: { economy: true } } }
+    })
+    expect(store.get().aiMemories.diet.summary).toBe('')
+    expect(store.get().chat).toHaveLength(4)
+    expect((await invoke('ai:preview-context', 'diet')).historyCount).toBe(0)
+    expect(store.get().chat[0].contextKey).not.toBe(
+      chatContextKey(store.get(), 'diet')
+    )
+    await send('改权限后的新问题')
+    expect((await invoke('ai:preview-context', 'diet')).historyCount).toBe(2)
+  })
+  it('retains the old summary and pending exchanges when the summary service fails', async () => {
+    const { invoke, send, store } = setup()
+    await invoke('ai:save-config', {
+      apiKey: 'dummy',
+      consent: true,
+      dataScope: { history: true },
+      memory: { enabled: true, summaryEvery: 2 }
+    })
+    vi.mocked(net.fetch).mockImplementation(async (_url, init) => {
+      const request = JSON.parse(init?.body as string)
+      if (request.messages[0]?.content.includes('记忆整理器'))
+        throw new Error('模拟总结接口故障')
+      return response(
+        '这是完整的模拟回复，用于验证总结接口失败后仍保留会话与待总结问答。'
+      )
+    })
+    await store.mutate((draft) => {
+      draft.aiMemories.diet.summary = '旧摘要'
+    })
+    await send('第一轮')
+    await send('第二轮')
+    await vi.waitFor(() =>
+      expect(store.get().aiMemories.diet.lastError).toContain(
+        '模拟总结接口故障'
+      )
+    )
+    expect(store.get().aiMemories.diet.summary).toBe('旧摘要')
+    expect(store.get().aiMemories.diet.pending).toHaveLength(4)
+  })
+  it('does not restore a memory cleared while summarization is in flight', async () => {
+    const { invoke, send, store } = setup()
+    await invoke('ai:save-config', {
+      apiKey: 'dummy',
+      consent: true,
+      dataScope: { history: true },
+      memory: { enabled: true, summaryEvery: 2 }
+    })
+    let finish!: (value: Response) => void
+    vi.mocked(net.fetch).mockImplementation(async (_url, init) => {
+      const request = JSON.parse(init?.body as string)
+      if (request.messages[0]?.content.includes('记忆整理器'))
+        return await new Promise<Response>((resolve) => {
+          finish = resolve
+        })
+      return response(
+        '这是完整的模拟回复，验证用户清除记忆后迟到的总结结果不会写回。'
+      )
+    })
+    await send('第一轮')
+    await send('第二轮')
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    await invoke('ai:clear-memory', 'diet')
+    finish(response(summaryReply))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(store.get().aiMemories.diet).toEqual({ summary: '', pending: [] })
+  })
+})
+
+
+describe('V1.4.1 plan and platform workflows', () => {
+  const today = localDateKey()
+  const planInput = () => ({ kind: 'daily', title: '项目初稿', startDate: today, frequency: { type: 'daily' }, priority: 'normal', project: '写作' })
+  const create = async (invoke: ReturnType<typeof setup>['invoke']) => {
+    const state = await invoke('plans:upsert', planInput())
+    return state.plans[0].id as string
+  }
+  const recordInput = (store: StoreService, planId: string, mode: 'advance' | 'complete' | 'edit', text?: string) => {
+    const record = store.get().checkins.find((item) => item.planId === planId && item.date === today)
+    return { planId, date: today, mode, expectedUpdatedAt: record?.updatedAt, progress: (record?.progress || []).map(({ id, text }) => ({ id, text })), note: record?.note || '', newProgress: text }
+  }
+
+  it('requires an explicit frequency and never silently creates a daily plan', async () => {
+    const { invoke, store } = setup()
+    for (const frequency of [undefined, {}, { type: '' }]) {
+      await expect(invoke('plans:upsert', { ...planInput(), frequency })).rejects.toThrow('请选择执行频次')
+    }
+    expect(store.get().plans).toHaveLength(0)
+  })
+
+  it('edits an existing daily plan and reassigns or clears its project without creating a duplicate', async () => {
+    const { invoke, store } = setup()
+    const id = await create(invoke)
+    const createdAt = store.get().plans[0].createdAt
+    await invoke('plans:upsert', { ...planInput(), id, title: '修正后的计划', startDate: addDays(today, 1), frequency: { type: 'once' }, project: '学习' })
+    expect(store.get().plans).toHaveLength(1)
+    expect(store.get().plans[0]).toMatchObject({ id, title: '修正后的计划', project: '学习', createdAt, frequency: { type: 'once' } })
+    await invoke('plans:upsert', { ...planInput(), id, project: '' })
+    expect(store.get().plans[0].project).toBeUndefined()
+    await expect(invoke('plans:upsert', { ...planInput(), id: 'deleted' })).rejects.toThrow('已被删除')
+    expect(store.get().plans).toHaveLength(1)
+  })
+
+  it('records repeated advances, completes once, edits the entire summary and preserves work after undo', async () => {
+    const { invoke, store } = setup()
+    const id = await create(invoke)
+    await invoke('plans:save-record', recordInput(store, id, 'advance', '完成提纲'))
+    await invoke('plans:save-record', recordInput(store, id, 'advance', '完成第一稿'))
+    expect(store.get().checkins[0].done).toBe(false)
+    expect(buildPlanSummary(store.get().plans, store.get().checkins, today).todayDone).toBe(0)
+    await invoke('plans:save-record', { ...recordInput(store, id, 'complete'), note: '核对后交付' })
+    const completedAt = store.get().checkins[0].completedAt
+    expect(buildPlanSummary(store.get().plans, store.get().checkins, today).todayDone).toBe(1)
+    expect(completionSummary(store.get().checkins[0])).toBe('推进1：完成提纲\n推进2：完成第一稿\n完成总结：核对后交付')
+    const edit = recordInput(store, id, 'edit')
+    edit.progress[0].text = '完成修订后的提纲'
+    await invoke('plans:save-record', { ...edit, note: '已交付', newProgress: '补齐附录' })
+    expect(store.get().checkins[0].progress).toHaveLength(3)
+    expect(store.get().checkins[0].completedAt).toBe(completedAt)
+    expect(completionSummary(store.get().checkins[0])).toContain('推进1：完成修订后的提纲')
+    await invoke('plans:update-occurrence', { planId: id, date: today, status: 'pending' })
+    expect(store.get().checkins[0].progress).toHaveLength(3)
+    expect(store.get().checkins[0].done).toBe(false)
+    await invoke('plans:save-record', recordInput(store, id, 'advance', '重新检查'))
+    expect(store.get().checkins[0].progress).toHaveLength(4)
+  })
+
+  it('keeps each recurring occurrence separate and retains history after editing the schedule', async () => {
+    const { invoke, store } = setup()
+    const id = await create(invoke)
+    await invoke('plans:save-record', recordInput(store, id, 'advance', '今日推进'))
+    const checkinId = store.get().checkins[0].id
+    await invoke('plans:upsert', { ...planInput(), id, startDate: addDays(today, 1), frequency: { type: 'once' } })
+    await invoke('plans:save-record', { ...recordInput(store, id, 'edit'), note: '修正频次前的工作' })
+    expect(store.get().checkins[0].id).toBe(checkinId)
+    expect(completionSummary(store.get().checkins[0])).toContain('今日推进')
+    await expect(invoke('plans:save-record', { ...recordInput(store, id, 'advance', '未来推进'), date: addDays(today, 1), expectedUpdatedAt: undefined, progress: [] })).rejects.toThrow('未来计划')
+  })
+
+  it('rejects stale editors instead of overwriting a newer progress entry', async () => {
+    const { invoke, store } = setup()
+    const id = await create(invoke)
+    const first = recordInput(store, id, 'advance', '第一份提交')
+    const second = recordInput(store, id, 'advance', '过期提交')
+    const results = await Promise.allSettled([invoke('plans:save-record', first), invoke('plans:save-record', second)])
+    expect(results.map((item) => item.status)).toEqual(['fulfilled', 'rejected'])
+    expect(store.get().checkins[0].progress?.map((item) => item.text)).toEqual(['第一份提交'])
+  })
+
+  it('preserves progress and postponement reasons across completion, backup and schema migration', async () => {
+    const { invoke, store } = setup()
+    const id = await create(invoke)
+    await invoke('plans:save-record', recordInput(store, id, 'advance', '完成第一步'))
+    await invoke('plans:update-occurrence', { planId: id, date: today, status: 'postponed', postponedTo: addDays(today, 1), reason: '等待资料' })
+    await invoke('plans:save-record', { ...recordInput(store, id, 'complete'), note: '已收齐资料' })
+    const backup = sanitizeStateForBackup(store.get())
+    const migrated = migratePersistedData({ ...backup, schemaVersion: 3 })
+    expect(migrated.data.checkins?.[0]).toMatchObject({ done: true, reason: '等待资料', note: '已收齐资料' })
+    expect(migrated.data.checkins?.[0].progress?.[0].text).toBe('完成第一步')
+    expect(migrated.data.plans?.[0].project).toBe('写作')
+    await invoke('plans:update-occurrence', { planId: id, date: today, status: 'pending' })
+    expect(migratePersistedData({ ...store.get(), schemaVersion: 4 }).data.checkins?.[0].progress).toHaveLength(1)
+  })
+
+  it('rejects empty advances, forged entries and changes to a finished occurrence', async () => {
+    const { invoke, store } = setup()
+    const id = await create(invoke)
+    await expect(invoke('plans:save-record', recordInput(store, id, 'advance', ' '))).rejects.toThrow('推进情况')
+    await invoke('plans:save-record', recordInput(store, id, 'advance', '第一步'))
+    await expect(invoke('plans:save-record', { ...recordInput(store, id, 'edit'), progress: [{ id: 'forged', text: '替换' }] })).rejects.toThrow('已变化')
+    await invoke('plans:save-record', recordInput(store, id, 'complete'))
+    await expect(invoke('plans:save-record', recordInput(store, id, 'advance', '不应追加'))).rejects.toThrow('已结束')
+  })
+
+  const assetInput = (platformUrl?: string) => ({ type: 'investment', name: '测试基金', amount: 100, meta: { kind: 'investment', market: 'of', code: '000001', name: '测试基金', manualAmount: 100, platformName: '基金平台', platformUrl } })
+
+  it('stores and edits a web link, opens only after a click, and allows removing it', async () => {
+    const { invoke, store } = setup()
+    let state = await invoke('assets:upsert', assetInput('https://example.com/fund?id=1'))
+    const id = state.assets[0].id
+    expect(state.assets[0].meta.platformName).toBe('基金平台')
+    expect(shell.openExternal).not.toHaveBeenCalled()
+    await invoke('assets:open-platform', id)
+    expect(shell.openExternal).toHaveBeenCalledWith('https://example.com/fund?id=1')
+    state = await invoke('assets:upsert', { ...assetInput('https://example.com/new'), id })
+    expect(state.assets).toHaveLength(1)
+    expect(sanitizeStateForBackup(store.get()).assets[0].meta).toMatchObject({ platformUrl: 'https://example.com/new' })
+    await invoke('assets:upsert', { ...assetInput(''), id })
+    await expect(invoke('assets:open-platform', id)).rejects.toThrow('填写平台')
+  })
+
+  it('validates web URLs again at opening, including values imported from backups', async () => {
+    const { invoke, store } = setup()
+    for (const url of ['javascript:alert(1)', 'file:///C:/Windows/notepad.exe', 'data:text/html,test', 'alipay://test', 'https://user:password@example.com', 'example.com']) {
+      await expect(invoke('assets:upsert', assetInput(url))).rejects.toThrow()
+      await store.mutate((draft) => { draft.assets = [{ id: 'bad-link', name: '导入的资产', type: 'investment', amountCNY: 0, updatedAt: '', meta: { kind: 'investment', market: 'of', code: '000001', name: '基金', nativeCurrency: 'CNY', platformUrl: url } }] })
+      await expect(invoke('assets:open-platform', 'bad-link')).rejects.toThrow()
+    }
+    expect(shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('blocks writes and external opening while locked', async () => {
+    const { invoke, session, store } = setup()
+    const id = await create(invoke)
+    session.locked = true
+    await expect(invoke('plans:upsert', planInput())).rejects.toThrow('锁定')
+    await expect(invoke('plans:save-record', recordInput(store, id, 'advance', '测试'))).rejects.toThrow('锁定')
+    await expect(invoke('assets:open-platform', 'any')).rejects.toThrow('锁定')
+  })
+})
+
+describe('V1.4.2 language settings through real IPC', () => {
+  it('persists supported preferences, exposes only the language before login, and preserves business data', async () => {
+    const { invoke, store, session } = setup()
+    await invoke('plans:upsert', { kind: 'daily', title: '用户原文', project: '原文项目', startDate: '2026-12-01', frequency: { type: 'once' } })
+    const plans = structuredClone(store.get().plans)
+    for (const language of ['en-US', 'en-GB', 'zh-TW', 'zh-CN']) {
+      const result = await invoke('settings:update', { language })
+      expect(result.settings.language).toBe(language)
+      expect(store.get().settings.language).toBe(language)
+      expect(store.get().plans).toEqual(plans)
+      expect(sanitizeStateForBackup(store.get()).settings.language).toBe(language)
+    }
+    await expect(invoke('settings:update', { language: 'invalid-language' })).rejects.toThrow()
+    expect(store.get().settings.language).toBe('zh-CN')
+    session.username = null as any
+    expect(await invoke('app:language')).toBe('zh-CN')
+    await expect(invoke('settings:update', { language: 'en-US' })).rejects.toThrow()
+  })
+})
+
+describe('V1.4.3 custom categories through real IPC', () => {
+  it('saves user category names and custom savings types verbatim across language, backup and reload', async () => {
+    const { invoke, store } = setup()
+    await invoke('settings:update', { language: 'en-US' })
+    const result = await invoke('assets:upsert', { name: 'Account', type: 'savings', amount: 1000, meta: { kind: 'savings', bank: 'Custom Bank', savingsType: '项目保障金', annualRate: 0.5 } })
+    const account = result.assets[0]
+    await invoke('finance:add-transaction', { type: 'expense', date: localDateKey(), category: ' 学习材料 ', amount: 5, accountId: account.id })
+    await invoke('finance:add-transaction', { type: 'income', date: localDateKey(), category: '学习材料', amount: 10, accountId: account.id })
+    expect(store.get().transactions.map((tx) => tx.category)).toEqual(['学习材料', '学习材料'])
+    expect(store.get().assets[0].meta).toMatchObject({ savingsType: '项目保障金' })
+    const restored = new StoreService()
+    await restored.replaceAll(sanitizeStateForBackup(store.get()) as any)
+    expect(restored.get().transactions).toEqual(store.get().transactions)
+    expect(restored.get().assets[0].meta).toMatchObject({ savingsType: '项目保障金' })
+    const before = structuredClone(store.get())
+    await expect(invoke('finance:add-transaction', { type: 'expense', date: localDateKey(), category: 'x'.repeat(31), amount: 5 })).rejects.toThrow('30')
+    expect(store.get()).toEqual(before)
+  })
+})

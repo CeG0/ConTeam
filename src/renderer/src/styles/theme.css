@@ -1,0 +1,126 @@
+:root {
+  --font: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui,
+    -apple-system, 'Segoe UI', sans-serif;
+  --bg: #f3f5fb;
+  --bg-soft: #edf1f9;
+  --panel: #ffffff;
+  --panel-soft: #f8faff;
+  --text: #182033;
+  --text-soft: #3c4660;
+  --muted: #7b8499;
+  --line: #e7eaf3;
+  --line-strong: #dbe0ec;
+  --primary: #5b7cfa;
+  --primary-strong: #4566f0;
+  --primary-soft: #eef2ff;
+  --teal: #14b8a6;
+  --teal-soft: #e6fbf6;
+  --purple: #a855f7;
+  --amber: #f59e0b;
+  --amber-soft: #fff7e6;
+  --red: #e5484d;
+  --red-soft: #fff0f0;
+  --green: #18a058;
+  --green-soft: #eafaf1;
+  --sidebar: #0e1729;
+  --sidebar-2: #131f36;
+  --sidebar-text: #c9d3e6;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-xs: 8px;
+  --shadow-sm: 0 2px 8px rgba(22, 32, 58, 0.04);
+  --shadow: 0 18px 40px rgba(22, 32, 58, 0.09);
+  --shadow-strong: 0 26px 60px rgba(15, 24, 45, 0.18);
+}
+
+[data-theme='dark'] {
+  --bg: #0c1221;
+  --bg-soft: #10182a;
+  --panel: #151d2f;
+  --panel-soft: #1a2338;
+  --text: #e9ecf5;
+  --text-soft: #c6cddd;
+  --muted: #8b95ab;
+  --line: #263049;
+  --line-strong: #303b57;
+  --primary: #7c95ff;
+  --primary-strong: #6a84ff;
+  --primary-soft: #1d2a4d;
+  --teal: #2dd4bf;
+  --teal-soft: rgba(45, 212, 191, 0.12);
+  --purple: #c084fc;
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.12);
+  --red: #ff6b70;
+  --red-soft: rgba(255, 107, 112, 0.12);
+  --green: #34d399;
+  --green-soft: rgba(52, 211, 153, 0.12);
+  --sidebar: #090f1c;
+  --sidebar-2: #0e1728;
+  --sidebar-text: #c2cde2;
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow: 0 20px 44px rgba(0, 0, 0, 0.38);
+  --shadow-strong: 0 30px 70px rgba(0, 0, 0, 0.5);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: var(--primary);
+}
+
+::selection {
+  background: rgba(91, 124, 250, 0.24);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(123, 132, 153, 0.28);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(123, 132, 153, 0.45);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}

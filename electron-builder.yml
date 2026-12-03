@@ -1,0 +1,33 @@
+appId: com.conteam.desktop
+productName: ConTeam
+copyright: Copyright © 2026
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - "!**/*.map"
+asar: true
+compression: normal
+npmRebuild: false
+forceCodeSigning: false
+publish: null
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/
+extraResources:
+  - from: resources
+    to: resources
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+  executableName: ConTeam
+  artifactName: ConTeam-${version}-portable.${ext}
+  requestedExecutionLevel: asInvoker
+portable:
+  artifactName: ConTeam-${version}-portable.exe
+  requestExecutionLevel: user
+  unpackDirName: ConTeam
