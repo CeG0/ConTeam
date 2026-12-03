@@ -1,0 +1,31 @@
+/* English labels are longer; let controls and navigation wrap instead of clipping. */
+html[lang^='en'] .page-head {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+html[lang^='en'] .page-actions,
+html[lang^='en'] .segmented {
+  flex-wrap: wrap;
+}
+html[lang^='en'] .settings-layout {
+  grid-template-columns: 192px minmax(0, 1fr);
+}
+html[lang^='en'] .settings-tabs button svg {
+  flex-shrink: 0;
+}
+html[lang^='en'] .settings-tabs button span,
+html[lang^='en'] .btn span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+html[lang^='en'] .auth-bubble {
+  max-width: 220px;
+  line-height: 1.5;
+}
+@media (max-width: 1100px) {
+  html[lang^='en'] .settings-layout {
+    grid-template-columns: 1fr;
+  }
+}

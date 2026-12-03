@@ -1,0 +1,370 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { X, Send, Square, Trash2, Settings2 } from 'lucide-react'
+import type { PetAction, PetBubble, PetRuntime } from '@shared/types'
+import { t, setLanguage, localizeGeneratedText } from '@shared/i18n'
+import { petName, PET_MESSAGE_LIMIT } from '@shared/petChat'
+import { api, errorText } from '../lib/api'
+import { Mascot } from '../components/Mascot'
+
+const SIZE_PX: Record<string, number> = { sm: 140, md: 190, lg: 250 }
+export function PetApp(): React.ReactElement {
+  const [runtime, setRuntime] = useState<PetRuntime | null>(null),
+    [bubble, setBubble] = useState<PetBubble | null>(null)
+  const [paused, setPaused] = useState(false),
+    [dragging, setDragging] = useState(false)
+  const [draft, setDraft] = useState(''),
+    [error, setError] = useState(''),
+    [submitting, setSubmitting] = useState(false),
+    [confirmClear, setConfirmClear] = useState(false)
+  const [failedImage, setFailedImage] = useState<string | null>(null)
+  const pointer = useRef({ x: 0, y: 0, moved: false, active: false })
+  const runtimeRef = useRef<PetRuntime | null>(null),
+    request = useRef(0),
+    sending = useRef(false),
+    draftRef = useRef(''),
+    composer = useRef<HTMLTextAreaElement>(null)
+  draftRef.current = draft
+  const apply = (value: PetRuntime): void => {
+    runtimeRef.current = value
+    setLanguage(value.language)
+    document.documentElement.lang = value.language
+    setRuntime(value)
+    setBubble(value.locked || !value.loggedIn ? null : value.bubble)
+  }
+  useEffect(() => {
+    let alive = true,
+      received = false
+    document.body.classList.add('pet-window')
+    void api.pet
+      .runtime()
+      .then((value) => {
+        if (alive && !received) apply(value)
+      })
+      .catch((e) => {
+        if (alive) setError(errorText(e))
+      })
+    const offRuntime = api.events.onPetRuntime((value) => {
+      received = true
+      if (alive) apply(value)
+    })
+    const offBubble = api.events.onPetBubble((value) => {
+      if (alive && !runtimeRef.current?.locked) setBubble(value.bubble)
+    })
+    return () => {
+      alive = false
+      request.current += 1
+      document.body.classList.remove('pet-window')
+      offRuntime()
+      offBubble()
+    }
+  }, [])
+  useEffect(() => {
+    if (!bubble?.autoHideMs || paused || bubble.kind === 'chat') return
+    const timer = setTimeout(() => {
+      setBubble(null)
+      void api.pet.clearBubble()
+    }, bubble.autoHideMs)
+    return () => clearTimeout(timer)
+  }, [bubble, paused])
+  useEffect(() => {
+    if (runtime?.locked || runtime?.loggedIn === false) {
+      request.current += 1
+      sending.current = false
+      setSubmitting(false)
+      setBubble(null)
+      setDraft('')
+      setError('')
+    }
+  }, [runtime?.locked, runtime?.loggedIn])
+  useEffect(() => {
+    if (bubble?.kind === 'chat' && !runtime?.locked) composer.current?.focus()
+  }, [bubble?.kind])
+
+  if (!runtime || !runtime.loggedIn) return <div className="pet-root" />
+  const size = SIZE_PX[runtime.settings.size] || 190,
+    name = petName(runtime.settings)
+  const showCustom =
+    !runtime.locked &&
+    runtime.settings.builtinId === 'custom' &&
+    runtime.customImageUrl &&
+    failedImage !== runtime.customImageUrl
+  const visible = runtime.locked ? null : bubble,
+    chat = visible?.kind === 'chat',
+    busy = Boolean(visible?.busy || submitting)
+  const ownedText =
+    visible?.system || visible?.error || visible?.busy || !chat
+      ? localizeGeneratedText(visible?.text)
+      : visible?.text || ''
+  const text = runtime.hideAmounts ? ownedText.replace(/\d/g, '•') : ownedText
+  const modeLabel = runtime.locked ? t('已锁定') : runtime.mode === 'plan' ? t('计划') : t('经济')
+  const quickActions = async (): Promise<void> => {
+    try {
+      apply(await api.pet.context())
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+  const close = (): void => {
+    request.current += 1
+    sending.current = false
+    setSubmitting(false)
+    setBubble(null)
+    setError('')
+    setConfirmClear(false)
+    void api.pet.clearBubble()
+  }
+  const act = async (action: PetAction): Promise<void> => {
+    if (action.kind === 'dismiss') {
+      close()
+      return
+    }
+    try {
+      await api.pet.action(action)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+  const submit = async (): Promise<void> => {
+    if (busy || sending.current) return
+    const original = draftRef.current,
+      text = original.trim()
+    if (!text) return setError(t('请输入聊天内容'))
+    if (text.length > PET_MESSAGE_LIMIT) return setError(t('桌宠消息最多 1000 个字符'))
+    const token = ++request.current
+    sending.current = true
+    setSubmitting(true)
+    setError('')
+    setConfirmClear(false)
+    try {
+      const result = await api.pet.chatSend(text)
+      if (request.current !== token || runtimeRef.current?.locked || !runtimeRef.current?.loggedIn)
+        return
+      if (result.ok && draftRef.current === original) setDraft('')
+      else if (result.error) setError(result.error)
+    } catch (e) {
+      if (request.current === token) setError(errorText(e))
+    } finally {
+      if (request.current === token) {
+        sending.current = false
+        setSubmitting(false)
+      }
+    }
+  }
+  const cancel = async (): Promise<void> => {
+    request.current += 1
+    sending.current = false
+    setSubmitting(false)
+    try {
+      await api.pet.chatCancel()
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+  const clear = async (): Promise<void> => {
+    if (!confirmClear) return setConfirmClear(true)
+    request.current += 1
+    sending.current = false
+    setSubmitting(false)
+    try {
+      await api.pet.chatClear()
+      setConfirmClear(false)
+      setError('')
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+  const endPointer = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (runtime.locked || !pointer.current.active) return
+    pointer.current.active = false
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {}
+    if (pointer.current.moved) {
+      setDragging(false)
+      void api.pet.dragEnd()
+    } else void quickActions()
+  }
+  return (
+    <div
+      className={`pet-root ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''} ${runtime.hideAmounts ? 'hide-amounts' : ''} ${runtime.paused ? 'paused' : ''}`}
+      style={{ '--pet-size': `${size}px` } as React.CSSProperties}
+    >
+      {visible ? (
+        <div
+          className={`pet-bubble bubble-hit ${chat ? 'pet-chat-bubble' : ''} tone-${visible.tone || 'info'}`}
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+        >
+          <div className="pet-bubble-head">
+            <strong>
+              {chat ? t('与 {0} 聊天', { '0': name }) : localizeGeneratedText(visible.title)}
+            </strong>
+            <button type="button" aria-label={t('关闭')} onClick={close}>
+              <X size={13} />
+            </button>
+          </div>
+          <p aria-live={visible.busy ? 'off' : 'polite'} className="pet-reply">
+            {chat && !visible.error ? `${name}：${text}` : text}
+          </p>
+          {visible.truncated ? (
+            <small>{t('回复过长，已截取显示；可以让桌宠继续说明。')}</small>
+          ) : null}
+          {chat ? (
+            <>
+              <label className="pet-chat-label">
+                <span>{t('对桌宠说')}</span>
+                <textarea
+                  ref={composer}
+                  value={draft}
+                  maxLength={PET_MESSAGE_LIMIT}
+                  rows={2}
+                  placeholder={t('输入消息，Enter 发送，Shift+Enter 换行')}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      void submit()
+                    }
+                  }}
+                />
+              </label>
+              <div className="pet-chat-tools">
+                {busy ? (
+                  <button type="button" onClick={() => void cancel()}>
+                    <Square size={12} />
+                    {t('停止生成')}
+                  </button>
+                ) : (
+                  <button type="button" disabled={!draft.trim()} onClick={() => void submit()}>
+                    <Send size={12} />
+                    {t('发送')}
+                  </button>
+                )}
+                <button type="button" onClick={() => void clear()}>
+                  <Trash2 size={12} />
+                  {confirmClear ? t('确认清空桌宠对话') : t('清空对话')}
+                </button>
+                <button
+                  type="button"
+                  title={t('桌宠设定')}
+                  onClick={() =>
+                    void api.pet.action({
+                      id: 'settings',
+                      label: '',
+                      kind: 'open-settings',
+                      payload: 'pet'
+                    })
+                  }
+                >
+                  <Settings2 size={12} />
+                </button>
+              </div>
+              {confirmClear ? (
+                <small>
+                  {t('确认后删除本机桌宠记录，其他 Con 的对话保留。')}
+                  <button
+                    type="button"
+                    className="pet-inline-cancel"
+                    onClick={() => setConfirmClear(false)}
+                  >
+                    {t('取消')}
+                  </button>
+                </small>
+              ) : (
+                <small className="pet-chat-hint">
+                  {runtime.settings.shareContext
+                    ? t('使用当前模式已授权的数据')
+                    : t('仅陪伴聊天，不附带业务数据')}
+                  {t(' · 使用已配置的 AI 接口')}
+                </small>
+              )}
+              {error || visible.error ? (
+                <div className="pet-chat-error" role="alert">
+                  {error || localizeGeneratedText(visible.text)}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void api.pet.action({ id: 'ai-settings', label: '', kind: 'open-settings' })
+                    }
+                  >
+                    {t('AI 设置')}
+                  </button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {!chat && visible.actions.length ? (
+            <div className="pet-bubble-actions">
+              {visible.actions.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  className={action.kind === 'dismiss' ? 'ghost' : ''}
+                  onClick={() => void act(action)}
+                >
+                  {localizeGeneratedText(action.label)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="pet-stage">
+        <div
+          className={`pet-hit pet-sprite ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''}`}
+          style={{ width: size, height: size }}
+          onPointerDown={(e) => {
+            if (runtime.locked || e.button !== 0) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            pointer.current = { x: e.screenX, y: e.screenY, moved: false, active: true }
+            void api.pet.setIgnore(false)
+          }}
+          onPointerMove={(e) => {
+            if (runtime.locked || !pointer.current.active) return
+            if (
+              !pointer.current.moved &&
+              Math.hypot(e.screenX - pointer.current.x, e.screenY - pointer.current.y) > 5
+            ) {
+              pointer.current.moved = true
+              setDragging(true)
+              void api.pet.dragStart()
+            }
+            if (pointer.current.moved) api.pet.dragMove()
+          }}
+          onPointerUp={endPointer}
+          onPointerCancel={endPointer}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            if (runtime.locked) void api.pet.contextMenu()
+            else void quickActions()
+          }}
+          onDoubleClick={() => void api.app.openMain()}
+          title={
+            runtime.locked
+              ? t('应用已锁定 · 右键菜单')
+              : t('点击或右键交流 · 拖动移动 · 更多操作打开菜单')
+          }
+        >
+          {showCustom ? (
+            <img
+              src={runtime.customImageUrl}
+              alt={name}
+              draggable={false}
+              onError={() => setFailedImage(runtime.customImageUrl || null)}
+            />
+          ) : (
+            <Mascot
+              variant={
+                runtime.settings.builtinId === 'custom' ? 'blue' : runtime.settings.builtinId
+              }
+              mood={runtime.locked ? 'sleepy' : 'happy'}
+            />
+          )}
+          <span className={`pet-mode-chip ${runtime.locked ? 'locked' : ''}`}>
+            {runtime.locked ? modeLabel : `${name} · ${modeLabel}`}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
