@@ -1,8 +1,11 @@
-import { t } from "../shared/i18n"
+import { t } from '../shared/i18n'
 import { BrowserWindow, Menu, dialog, nativeImage, screen, app } from 'electron'
 import { join } from 'node:path'
-import { existsSync } from 'node:fs'
-import { stat, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { inspectPetImage, petImageDataUrl, PET_IMAGE_MAX_BYTES } from './petImage'
+import { petName } from '../shared/petChat'
+import { stat, readFile, writeFile, rm } from 'node:fs/promises'
 import type {
   AppState,
   NavigatePayload,
@@ -22,6 +25,7 @@ import { clamp } from './util'
 
 const PET_WINDOW_WIDTH = 380
 const PET_WINDOW_HEIGHT = 450
+const PET_CHAT_HEIGHT = 640
 const PET_SIZES_PX: Record<string, number> = { sm: 140, md: 190, lg: 250 }
 
 export interface PetManagerDeps {
@@ -53,7 +57,72 @@ export class PetManager {
   private displayListenersBound = false
   private imageCache = new Map<string, string>()
 
+  private chatLifecycle = { cancel: () => {}, settingsChanged: () => {} }
+  setChatLifecycle(handlers: typeof this.chatLifecycle): void {
+    this.chatLifecycle = handlers
+  }
   constructor(private readonly deps: PetManagerDeps) {}
+
+  private frameForBubble(): void {
+    if (!this.window || this.window.isDestroyed()) return
+    const bounds = this.window.getBounds()
+    const area = screen.getDisplayNearestPoint({
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2
+    }).workArea
+    const height = Math.min(
+      this.lastBubble?.kind === 'chat' ? PET_CHAT_HEIGHT : PET_WINDOW_HEIGHT,
+      area.height
+    )
+    const width = Math.min(PET_WINDOW_WIDTH, area.width)
+    if (bounds.height === height && bounds.width === width) return
+    this.window.setBounds({
+      width,
+      height,
+      x: Math.round(clamp(bounds.x, area.x, area.x + area.width - width)),
+      y: Math.round(clamp(bounds.y + bounds.height - height, area.y, area.y + area.height - height))
+    })
+  }
+
+  openChat(): void {
+    if (this.locked || !this.canShow()) return
+    if (this.lastBubble?.kind === 'chat') {
+      this.frameForBubble()
+      this.window?.show()
+      this.window?.focus()
+      this.pushRuntime()
+      return
+    }
+    const last = [...this.deps.getState().petChat]
+      .reverse()
+      .find((message) => message.role === 'assistant')
+    this.showChat(
+      last?.content || t('有什么想聊的吗？我在这里陪你。'),
+      false,
+      false,
+      last?.truncated,
+      !last
+    )
+    this.window?.show()
+    this.window?.focus()
+  }
+
+  showChat(text: string, busy = false, error = false, truncated = false, system = false): void {
+    if (this.locked || !this.canShow()) return
+    this.sendBubble({
+      id: `pet-chat-${randomUUID()}`,
+      kind: 'chat',
+      title: t('AI 对话'),
+      text,
+      busy,
+      error,
+      truncated,
+      system,
+      actions: [],
+      tone: error ? 'warn' : 'info'
+    })
+    this.frameForBubble()
+  }
 
   private reclamp(): void {
     if (!this.window || this.window.isDestroyed()) return
@@ -61,9 +130,10 @@ export class PetManager {
     const position = this.clampPosition(x, y)
     if (position.x !== x || position.y !== y) {
       this.window.setPosition(position.x, position.y)
+      const savedY = position.y + Math.max(0, this.window.getBounds().height - PET_WINDOW_HEIGHT)
       void this.deps.updateSettings((settings) => {
         settings.pet.x = position.x
-        settings.pet.y = position.y
+        settings.pet.y = savedY
       })
     }
   }
@@ -95,7 +165,13 @@ export class PetManager {
     const area = display.workArea
     return {
       x: Math.round(clamp(x, area.x, area.x + area.width - PET_WINDOW_WIDTH)),
-      y: Math.round(clamp(y, area.y, area.y + area.height - PET_WINDOW_HEIGHT))
+      y: Math.round(
+        clamp(
+          y,
+          area.y,
+          area.y + area.height - (this.window?.getBounds().height || PET_WINDOW_HEIGHT)
+        )
+      )
     }
   }
 
@@ -127,6 +203,7 @@ export class PetManager {
         nodeIntegration: false,
         sandbox: true,
         backgroundThrottling: false,
+        imageAnimationPolicy: 'animate',
         devTools: !app.isPackaged
       }
     })
@@ -137,7 +214,12 @@ export class PetManager {
     window.setAlwaysOnTop(pet.pinned, 'screen-saver')
     window.setIgnoreMouseEvents(true, { forward: true })
     window.once('ready-to-show', () => {
-      if (this.visible) window.showInactive()
+      if (this.visible) {
+        if (this.lastBubble?.kind === 'chat') {
+          window.show()
+          window.focus()
+        } else window.showInactive()
+      }
     })
     window.on('closed', () => {
       this.window = null
@@ -166,12 +248,16 @@ export class PetManager {
   }
 
   hide(): void {
+    this.chatLifecycle.cancel()
+    if (this.lastBubble?.kind === 'chat') this.lastBubble = null
+    this.frameForBubble()
     this.visible = false
     this.stopHoverWatch()
     if (this.window && !this.window.isDestroyed()) this.window.hide()
   }
 
   destroy(): void {
+    this.chatLifecycle.cancel()
     this.stopDrag()
     this.stopHoverWatch()
     this.lastBubble = null
@@ -216,10 +302,13 @@ export class PetManager {
     const petTop = bounds.height - 14 - size - 6
     const petRight = (bounds.width + size) / 2 + 6
     const petBottom = bounds.height - 8
-    const overPet =
-      relX >= petLeft && relX <= petRight && relY >= petTop && relY <= petBottom
+    const overPet = relX >= petLeft && relX <= petRight && relY >= petTop && relY <= petBottom
     const overBubble =
-      Boolean(this.lastBubble) && relX >= 8 && relX <= bounds.width - 8 && relY >= 0 && relY <= petTop - 2
+      Boolean(this.lastBubble) &&
+      relX >= 8 &&
+      relX <= bounds.width - 8 &&
+      relY >= 0 &&
+      relY <= petTop - 2
     this.applyIgnore(!(overPet || overBubble))
   }
 
@@ -236,6 +325,7 @@ export class PetManager {
   }
 
   async applySettings(): Promise<void> {
+    this.chatLifecycle.settingsChanged()
     const pet = this.petSettings()
     if (this.window && !this.window.isDestroyed()) {
       this.window.setAlwaysOnTop(pet.pinned, 'screen-saver')
@@ -263,7 +353,11 @@ export class PetManager {
 
   setLocked(locked: boolean): void {
     this.locked = locked
-    if (locked) this.lastBubble = null
+    if (locked) {
+      this.chatLifecycle.cancel()
+      this.lastBubble = null
+      this.frameForBubble()
+    }
     this.pushRuntime()
   }
 
@@ -273,14 +367,8 @@ export class PetManager {
     if (this.imageCache.has(imagePath)) return this.imageCache.get(imagePath)
     try {
       if (!existsSync(imagePath)) return undefined
-      const image = nativeImage.createFromPath(imagePath)
-      if (image.isEmpty()) return undefined
-      const size = image.getSize()
-      const resized =
-        size.width > 512 || size.height > 512
-          ? image.resize({ width: Math.min(size.width, 512), quality: 'best' })
-          : image
-      const url = resized.toDataURL()
+      if (statSync(imagePath).size > PET_IMAGE_MAX_BYTES) return undefined
+      const url = petImageDataUrl(readFileSync(imagePath))
       this.imageCache.set(imagePath, url)
       return url
     } catch {
@@ -289,14 +377,14 @@ export class PetManager {
   }
 
   runtime(): PetRuntime {
-    const pet = this.petSettings()
+    const { systemPrompt: _prompt, customImage: _path, ...pet } = this.petSettings()
     const hideAmounts = Boolean(this.deps.getState().settings.privacy?.hideAmounts)
     return {
       bubble: this.lastBubble,
       language: this.deps.getState().settings.language,
       mode: pet.mode === 'auto' ? pet.activeMode : pet.mode,
-      settings: pet,
-      customImageUrl: this.imageUrl(),
+      settings: { ...pet, name: this.locked || !this.deps.isLoggedIn() ? '' : pet.name },
+      customImageUrl: this.locked || !this.deps.isLoggedIn() ? undefined : this.imageUrl(),
       loggedIn: this.deps.isLoggedIn(),
       locked: this.locked,
       paused: this.locked || !this.visible,
@@ -305,7 +393,7 @@ export class PetManager {
   }
 
   context(): PetRuntime {
-    if (this.locked) return this.runtime()
+    if (this.locked || this.lastBubble?.kind === 'chat') return this.runtime()
     const state = this.deps.getState()
     const settings = state.settings
     const derived = buildDerived(state)
@@ -318,11 +406,11 @@ export class PetManager {
       if (summary.todayDue === 0) {
         bubble = {
           id: bubbleId(),
-          title: t("计划Con"),
-          text: t("今天没有到期的计划，休息一下吧。想添加新计划吗？"),
+          title: t('计划Con'),
+          text: t('今天没有到期的计划，休息一下吧。想添加新计划吗？'),
           actions: [
-            { id: 'open-plans', label: t("打开计划"), kind: 'open-plans' },
-            { id: 'dismiss', label: t("知道啦"), kind: 'dismiss' }
+            { id: 'open-plans', label: t('打开计划'), kind: 'open-plans' },
+            { id: 'dismiss', label: t('知道啦'), kind: 'dismiss' }
           ],
           autoHideMs: 12_000,
           tone: 'info'
@@ -334,11 +422,14 @@ export class PetManager {
           .join('、')
         bubble = {
           id: bubbleId(),
-          title: t("计划Con"),
-          text: t("今天的计划完成得怎么样？还有 {0} 项未完成：{1}。有已完成但忘记勾选的吗？", {"0": summary.todayDue - summary.todayDone, "1": names}),
+          title: t('计划Con'),
+          text: t('今天的计划完成得怎么样？还有 {0} 项未完成：{1}。有已完成但忘记勾选的吗？', {
+            '0': summary.todayDue - summary.todayDone,
+            '1': names
+          }),
           actions: [
-            { id: 'open-plans', label: t("去勾选"), kind: 'open-plans' },
-            { id: 'dismiss', label: t("稍后"), kind: 'dismiss' }
+            { id: 'open-plans', label: t('去勾选'), kind: 'open-plans' },
+            { id: 'dismiss', label: t('稍后'), kind: 'dismiss' }
           ],
           autoHideMs: 20_000,
           tone: 'warn'
@@ -346,11 +437,14 @@ export class PetManager {
       } else {
         bubble = {
           id: bubbleId(),
-          title: t("计划Con"),
-          text: t("太好了，今天 {0}/{1} 项计划全部完成！要保持哦。", {"0": summary.todayDone, "1": summary.todayDue}),
+          title: t('计划Con'),
+          text: t('太好了，今天 {0}/{1} 项计划全部完成！要保持哦。', {
+            '0': summary.todayDone,
+            '1': summary.todayDue
+          }),
           actions: [
-            { id: 'open-plans', label: t("查看计划"), kind: 'open-plans' },
-            { id: 'dismiss', label: t("关闭"), kind: 'dismiss' }
+            { id: 'open-plans', label: t('查看计划'), kind: 'open-plans' },
+            { id: 'dismiss', label: t('关闭'), kind: 'dismiss' }
           ],
           autoHideMs: 10_000,
           tone: 'success'
@@ -362,30 +456,39 @@ export class PetManager {
       if (!hasTransactions) {
         bubble = {
           id: bubbleId(),
-          title: t("经济Con"),
-          text: t("今天还没有记录消费/收入哦，要记一笔吗？顺便看看今天的涨跌情况。"),
+          title: t('经济Con'),
+          text: t('今天还没有记录消费/收入哦，要记一笔吗？顺便看看今天的涨跌情况。'),
           actions: [
-            { id: 'add-transaction', label: t("记一笔"), kind: 'add-transaction' },
-            { id: 'refresh-quotes', label: t("看涨跌"), kind: 'refresh-quotes' },
-            { id: 'open-economy', label: t("打开经济"), kind: 'open-economy' }
+            { id: 'add-transaction', label: t('记一笔'), kind: 'add-transaction' },
+            { id: 'refresh-quotes', label: t('看涨跌'), kind: 'refresh-quotes' },
+            { id: 'open-economy', label: t('打开经济'), kind: 'open-economy' }
           ],
           autoHideMs: 20_000,
           tone: 'info'
         }
       } else {
         const change = derived.delta.hasBaseline
-          ? t("资产较 {0} {1}（{2}）", {"0": derived.delta.baselineDate, "1": formatCNY(derived.delta.changeCNY, settings, { signed: true }), "2": formatPercent(derived.delta.changePct, { signed: true })})
-          : t("还没有历史资产基准")
+          ? t('资产较 {0} {1}（{2}）', {
+              '0': derived.delta.baselineDate,
+              '1': formatCNY(derived.delta.changeCNY, settings, { signed: true }),
+              '2': formatPercent(derived.delta.changePct, { signed: true })
+            })
+          : t('还没有历史资产基准')
         bubble = {
           id: bubbleId(),
-          title: t("经济Con"),
-          text: t("今日支出 {0}，收入 {1}；{2}。{3}", {"0": formatCNY(derived.today.expenseCNY, settings), "1": formatCNY(derived.today.incomeCNY, settings), "2": change, "3": hasInvestments ? t("要刷新一下今天的行情吗？") : ''}),
+          title: t('经济Con'),
+          text: t('今日支出 {0}，收入 {1}；{2}。{3}', {
+            '0': formatCNY(derived.today.expenseCNY, settings),
+            '1': formatCNY(derived.today.incomeCNY, settings),
+            '2': change,
+            '3': hasInvestments ? t('要刷新一下今天的行情吗？') : ''
+          }),
           actions: [
             ...(hasInvestments
-              ? [{ id: 'refresh-quotes', label: t("刷新行情"), kind: 'refresh-quotes' as const }]
+              ? [{ id: 'refresh-quotes', label: t('刷新行情'), kind: 'refresh-quotes' as const }]
               : []),
-            { id: 'open-economy', label: t("打开经济"), kind: 'open-economy' },
-            { id: 'dismiss', label: t("关闭"), kind: 'dismiss' }
+            { id: 'open-economy', label: t('打开经济'), kind: 'open-economy' },
+            { id: 'dismiss', label: t('关闭'), kind: 'dismiss' }
           ],
           autoHideMs: 15_000,
           tone: 'info'
@@ -393,12 +496,16 @@ export class PetManager {
       }
     }
 
+    bubble.actions.unshift({ id: 'ai-chat', label: t('AI 对话'), kind: 'ai-chat' })
+    bubble.actions.push({ id: 'pet-menu', label: t('更多操作'), kind: 'context-menu' })
     this.lastBubble = bubble
+    this.frameForBubble()
     return this.runtime()
   }
 
   sendBubble(bubble: PetBubble): void {
     if (this.locked) return
+    if (this.lastBubble?.kind === 'chat' && bubble.kind !== 'chat') return
     this.lastBubble = bubble
     if (!this.canShow()) {
       showSystemNotification(bubble.title || 'ConTeam', bubble.text, () => this.deps.openMain())
@@ -406,13 +513,16 @@ export class PetManager {
     }
     const window = this.ensureWindow()
     this.visible = true
+    this.frameForBubble()
     window.showInactive()
     this.startHoverWatch()
     window.webContents.send('pet:bubble', { bubble })
   }
 
   clearBubble(): void {
+    this.chatLifecycle.cancel()
     this.lastBubble = null
+    this.frameForBubble()
     this.pushRuntime()
     if (this.window && !this.window.isDestroyed()) {
       this.window.webContents.send('pet:bubble', { bubble: null })
@@ -427,6 +537,19 @@ export class PetManager {
 
   async handleAction(action: PetAction): Promise<void> {
     if (this.locked) return
+    if (action.kind === 'ai-chat') {
+      this.openChat()
+      return
+    }
+    if (action.kind === 'context-menu') {
+      this.contextMenu()
+      return
+    }
+    if (action.kind === 'open-settings') {
+      this.clearBubble()
+      this.deps.openMain({ page: 'settings', tab: action.payload === 'pet' ? 'pet' : 'ai' })
+      return
+    }
     if (action.kind === 'snooze') {
       this.clearBubble()
       await this.deps.snoozeReminders()
@@ -464,8 +587,8 @@ export class PetManager {
     if (action.kind === 'refresh-quotes') {
       this.sendBubble({
         id: bubbleId(),
-        title: t("经济Con"),
-        text: t("正在刷新行情与汇率，稍等一下…"),
+        title: t('经济Con'),
+        text: t('正在刷新行情与汇率，稍等一下…'),
         actions: [],
         autoHideMs: 3000,
         tone: 'info'
@@ -477,15 +600,15 @@ export class PetManager {
         if (runtime.bubble) {
           this.sendBubble({
             ...runtime.bubble,
-            text: t("行情已刷新。") + runtime.bubble.text
+            text: t('行情已刷新。') + runtime.bubble.text
           })
         }
       } catch (error) {
         this.sendBubble({
           id: bubbleId(),
-          title: t("行情刷新失败"),
-          text: (error as Error).message || t("请检查网络后重试"),
-          actions: [{ id: 'dismiss', label: t("知道了"), kind: 'dismiss' }],
+          title: t('行情刷新失败'),
+          text: (error as Error).message || t('请检查网络后重试'),
+          actions: [{ id: 'dismiss', label: t('知道了'), kind: 'dismiss' }],
           tone: 'warn'
         })
       }
@@ -532,9 +655,10 @@ export class PetManager {
     const [x, y] = this.window.getPosition()
     const position = this.clampPosition(x, y)
     this.window.setPosition(position.x, position.y)
+    const savedY = position.y + Math.max(0, this.window.getBounds().height - PET_WINDOW_HEIGHT)
     await this.deps.updateSettings((settings) => {
       settings.pet.x = position.x
-      settings.pet.y = position.y
+      settings.pet.y = savedY
     })
     this.updateHoverState()
   }
@@ -547,70 +671,126 @@ export class PetManager {
   }
 
   async chooseImage(): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
+    if (this.locked || !this.deps.isLoggedIn())
+      return { ok: false, error: t('应用已锁定，请先解锁') }
+    let target: string | undefined,
+      saved = false
     try {
       const result = await dialog.showOpenDialog({
-        title: t("选择桌宠图片"),
+        title: t('选择桌宠图片'),
         properties: ['openFile'],
-        filters: [{ name: t("图片"), extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+        filters: [
+          { name: t('图片与动图'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'apng'] }
+        ]
       })
       if (result.canceled || !result.filePaths[0]) return { ok: false }
-      const file = result.filePaths[0]
-      const info = await stat(file)
-      if (info.size > 10 * 1024 * 1024) return { ok: false, error: t("图片不能超过 10MB") }
-      const image = nativeImage.createFromPath(file)
-      if (image.isEmpty()) return { ok: false, error: t("无法读取该图片，请选择 PNG/JPG/WebP") }
+      if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+      const file = result.filePaths[0],
+        info = await stat(file)
+      if (info.size > PET_IMAGE_MAX_BYTES) return { ok: false, error: t('图片不能超过 10MB') }
+      const original = await readFile(file),
+        metadata = inspectPetImage(original)
+      let output: Buffer = original,
+        extension = metadata.extension
+      if (!metadata.preserve) {
+        const image = nativeImage.createFromBuffer(original)
+        if (image.isEmpty())
+          throw new Error(t('无法读取该图片，请选择有效的 PNG/JPG/GIF/WebP/APNG'))
+        const size = image.getSize(),
+          scale = Math.min(1, 512 / Math.max(size.width, size.height))
+        output = (
+          scale < 1
+            ? image.resize({
+                width: Math.max(1, Math.round(size.width * scale)),
+                height: Math.max(1, Math.round(size.height * scale)),
+                quality: 'best'
+              })
+            : image
+        ).toPNG()
+        extension = 'png'
+      }
       await ensureDataDirs()
-      const size = image.getSize()
-      const resized =
-        size.width > 512 || size.height > 512
-          ? image.resize({ width: Math.min(size.width, 512), quality: 'best' })
-          : image
-      const target = join(paths.petsDir(), `pet-${Date.now()}.png`)
-      await writeFile(target, resized.toPNG())
-      this.imageCache.clear()
-      await this.updatePet((pet) => {
-        pet.customImage = target
-        pet.builtinId = 'custom'
+      target = join(paths.petsDir(), `pet-${randomUUID()}.${extension}`)
+      await writeFile(target, output, { flag: 'wx' })
+      await this.deps.updateSettings((settings) => {
+        if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+        settings.pet.customImage = target
+        settings.pet.builtinId = 'custom'
       })
+      saved = true
+      this.imageCache.clear()
+      await this.applySettings()
       return { ok: true, imageUrl: this.imageUrl() }
     } catch (error) {
-      return { ok: false, error: (error as Error).message || t("选择图片失败") }
+      if (target && !saved) await rm(target, { force: true }).catch(() => {})
+      return { ok: false, error: (error as Error).message || t('选择图片失败') }
     }
   }
 
   contextMenu(): void {
+    if (this.locked || !this.deps.isLoggedIn()) {
+      Menu.buildFromTemplate([
+        { label: t('打开 ConTeam'), click: () => this.deps.openMain() },
+        { label: t('退出 ConTeam'), click: () => this.deps.quit() }
+      ]).popup({ window: this.window || undefined })
+      return
+    }
     const pet = this.petSettings()
     const menu = Menu.buildFromTemplate([
       {
-        label: t("打开 ConTeam"),
+        label: t('AI 对话'),
+        enabled: !this.locked && this.canShow(),
+        click: () => this.openChat()
+      },
+      {
+        label: t('桌宠设定'),
+        click: () => {
+          this.clearBubble()
+          this.deps.openMain({ page: 'settings', tab: 'pet' })
+        }
+      },
+      { type: 'separator' },
+      {
+        label: t('打开 ConTeam'),
         click: () => this.deps.openMain({ page: 'economy' })
       },
       { type: 'separator' },
       {
-        label: t("桌宠模式"),
+        label: t('桌宠模式'),
         submenu: [
           {
-            label: t("跟随主界面"),
+            label: t('跟随主界面'),
             type: 'radio',
             checked: pet.mode === 'auto',
-            click: () => void this.updatePet((value) => { value.mode = 'auto' })
+            click: () =>
+              void this.updatePet((value) => {
+                value.mode = 'auto'
+              })
           },
           {
-            label: t("经济Con"),
+            label: t('经济Con'),
             type: 'radio',
             checked: pet.mode === 'economy',
-            click: () => void this.updatePet((value) => { value.mode = 'economy'; value.activeMode = 'economy' })
+            click: () =>
+              void this.updatePet((value) => {
+                value.mode = 'economy'
+                value.activeMode = 'economy'
+              })
           },
           {
-            label: t("计划Con"),
+            label: t('计划Con'),
             type: 'radio',
             checked: pet.mode === 'plan',
-            click: () => void this.updatePet((value) => { value.mode = 'plan'; value.activeMode = 'plan' })
+            click: () =>
+              void this.updatePet((value) => {
+                value.mode = 'plan'
+                value.activeMode = 'plan'
+              })
           }
         ]
       },
       {
-        label: t("置顶显示（固定）"),
+        label: t('置顶显示（固定）'),
         type: 'checkbox',
         checked: pet.pinned,
         click: (item) =>
@@ -619,7 +799,7 @@ export class PetManager {
           })
       },
       {
-        label: t("锁定位置"),
+        label: t('锁定位置'),
         type: 'checkbox',
         checked: pet.lockPosition,
         click: (item) =>
@@ -628,32 +808,59 @@ export class PetManager {
           })
       },
       {
-        label: t("大小"),
+        label: t('大小'),
         submenu: [
-          { label: t("小"), type: 'radio', checked: pet.size === 'sm', click: () => void this.updatePet((v) => { v.size = 'sm' }) },
-          { label: t("中"), type: 'radio', checked: pet.size === 'md', click: () => void this.updatePet((v) => { v.size = 'md' }) },
-          { label: t("大"), type: 'radio', checked: pet.size === 'lg', click: () => void this.updatePet((v) => { v.size = 'lg' }) }
+          {
+            label: t('小'),
+            type: 'radio',
+            checked: pet.size === 'sm',
+            click: () =>
+              void this.updatePet((v) => {
+                v.size = 'sm'
+              })
+          },
+          {
+            label: t('中'),
+            type: 'radio',
+            checked: pet.size === 'md',
+            click: () =>
+              void this.updatePet((v) => {
+                v.size = 'md'
+              })
+          },
+          {
+            label: t('大'),
+            type: 'radio',
+            checked: pet.size === 'lg',
+            click: () =>
+              void this.updatePet((v) => {
+                v.size = 'lg'
+              })
+          }
         ]
       },
       {
-        label: t("更换形象…"),
+        label: t('更换形象…'),
         click: () => void this.chooseImage()
       },
       { type: 'separator' },
       {
-        label: t("稍后 15 分钟"),
+        label: t('稍后 15 分钟'),
         click: () => void this.deps.snoozeReminders()
       },
       {
-        label: t("今天静音"),
+        label: t('今天静音'),
         click: () => void this.deps.muteToday()
       },
       {
-        label: t("隐藏桌宠"),
-        click: () => void this.updatePet((value) => { value.enabled = false })
+        label: t('隐藏桌宠'),
+        click: () =>
+          void this.updatePet((value) => {
+            value.enabled = false
+          })
       },
       {
-        label: t("退出 ConTeam"),
+        label: t('退出 ConTeam'),
         click: () => this.deps.quit()
       }
     ])

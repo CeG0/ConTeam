@@ -90,6 +90,7 @@ async function bootstrap(): Promise<void> {
   let currentLanguage = store.get().settings.language
   store.setOnSaved((state) => {
     backups?.onSaved()
+    ipcApi?.onStateSaved()
     if (state.settings.language !== currentLanguage) {
       currentLanguage = state.settings.language
       updateTrayMenu()

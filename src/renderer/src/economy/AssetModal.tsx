@@ -1,5 +1,6 @@
+import { savingsTypeLabel } from '@shared/categories'
 import { localizeGeneratedText } from '@shared/i18n'
-import { t } from "@shared/i18n"
+import { t } from '@shared/i18n'
 import React, { useEffect, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import type { Asset, Market, TickerSearchResult } from '@shared/types'
@@ -18,7 +19,17 @@ import { useApp } from '../lib/store'
 import { formatCNY } from '../lib/format'
 import { ASSET_TYPE_LABELS, SAVINGS_TYPES } from '../lib/constants'
 import { MARKET_LABELS } from '@shared/quotes'
-import { Badge, Button, Field, Modal, Segmented, SelectInput, Spinner, TextArea, TextInput } from '../components/ui'
+import {
+  Badge,
+  Button,
+  Field,
+  Modal,
+  Segmented,
+  SelectInput,
+  Spinner,
+  TextArea,
+  TextInput
+} from '../components/ui'
 
 export function AssetModal({
   asset,
@@ -35,6 +46,7 @@ export function AssetModal({
   const [amount, setAmount] = useState('')
   const [bank, setBank] = useState('')
   const [savingsType, setSavingsType] = useState('活期')
+  const [customSavingsType, setCustomSavingsType] = useState('')
   const [termMonths, setTermMonths] = useState('')
   const [annualRate, setAnnualRate] = useState('')
   const [rateSource, setRateSource] = useState<'reference' | 'manual' | undefined>()
@@ -50,8 +62,12 @@ export function AssetModal({
   const [shares, setShares] = useState('')
   const [cost, setCost] = useState('')
   const [manualAmount, setManualAmount] = useState('')
-  const [platformName, setPlatformName] = useState(asset?.meta.kind === 'investment' ? asset.meta.platformName || '' : '')
-  const [platformUrl, setPlatformUrl] = useState(asset?.meta.kind === 'investment' ? asset.meta.platformUrl || '' : '')
+  const [platformName, setPlatformName] = useState(
+    asset?.meta.kind === 'investment' ? asset.meta.platformName || '' : ''
+  )
+  const [platformUrl, setPlatformUrl] = useState(
+    asset?.meta.kind === 'investment' ? asset.meta.platformUrl || '' : ''
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -64,7 +80,8 @@ export function AssetModal({
     const meta = asset.meta
     if (meta.kind === 'savings') {
       setBank(meta.bank)
-      setSavingsType(meta.savingsType)
+      setSavingsType(SAVINGS_TYPES.includes(meta.savingsType) ? meta.savingsType : '其他')
+      setCustomSavingsType(SAVINGS_TYPES.includes(meta.savingsType) ? '' : meta.savingsType)
       setTermMonths(meta.termMonths ? String(meta.termMonths) : '')
       setAnnualRate(meta.annualRate !== undefined ? String(meta.annualRate) : '')
       setRateSource(meta.rateSource)
@@ -88,7 +105,8 @@ export function AssetModal({
         fundType: meta.quote?.fundType
       })
       if (meta.shares) setShares(String(meta.shares))
-      if (meta.costCNY && settings) setCost(String(Number(cnyToDisplay(meta.costCNY, settings).toFixed(2))))
+      if (meta.costCNY && settings)
+        setCost(String(Number(cnyToDisplay(meta.costCNY, settings).toFixed(2))))
       if (!meta.shares && settings) {
         setManualAmount(String(Number(cnyToDisplay(asset.amountCNY, settings).toFixed(2))))
       }
@@ -186,22 +204,29 @@ export function AssetModal({
 
   const save = async (): Promise<void> => {
     setError('')
-    if (!name.trim()) return setError(t("请填写资产名称"))
+    if (!name.trim()) return setError(t('请填写资产名称'))
     if (type === 'investment') {
-      try { platformWebUrl(platformUrl) } catch (error) { return setError(errorText(error)) }
+      try {
+        platformWebUrl(platformUrl)
+      } catch (error) {
+        return setError(errorText(error))
+      }
     }
     if (type === 'savings') {
-      if (!bank.trim()) return setError(t("请选择或填写银行名称"))
-      if (amount === '' || Number(amount) < 0) return setError(t("请填写有效金额"))
-      if (savingsType === '定期' && !termMonths) return setError(t("请选择定期存款期限"))
+      if (savingsType === '其他' && !customSavingsType.trim())
+        return setError(t('请填写自定义储蓄类型'))
+      if (customSavingsType.trim().length > 30) return setError(t('类别名称最多 30 个字符'))
+      if (!bank.trim()) return setError(t('请选择或填写银行名称'))
+      if (amount === '' || Number(amount) < 0) return setError(t('请填写有效金额'))
+      if (savingsType === '定期' && !termMonths) return setError(t('请选择定期存款期限'))
       if (savingsType === '定期' && !annualRate) {
-        return setError(t("请填写定期年利率，或选择内置参考利率并确认"))
+        return setError(t('请填写定期年利率，或选择内置参考利率并确认'))
       }
       if (rateSource === 'reference' && !rateConfirmedAt) {
-        return setError(t("请先点「确认使用」确认内置参考利率，或改为手动填写"))
+        return setError(t('请先点「确认使用」确认内置参考利率，或改为手动填写'))
       }
     } else if (type === 'realestate') {
-      if (amount === '' || Number(amount) < 0) return setError(t("请填写有效金额"))
+      if (amount === '' || Number(amount) < 0) return setError(t('请填写有效金额'))
     }
 
     let ticker = selected
@@ -210,7 +235,7 @@ export function AssetModal({
         const market = marketMode === 'auto' ? inferMarket(query.trim()) : marketMode
         if (market === 'of') {
           if (!/^\d{6}$/.test(query.trim())) {
-            return setError(t("场外基金代码应为 6 位数字"))
+            return setError(t('场外基金代码应为 6 位数字'))
           }
           ticker = {
             market: 'of',
@@ -232,8 +257,8 @@ export function AssetModal({
           }
         }
       }
-      if (!ticker) return setError(t("请搜索并选择理财代码，或直接输入有效代码"))
-      if (!shares && !manualAmount) return setError(t("请填写持有份额，或填写手动市值"))
+      if (!ticker) return setError(t('请搜索并选择理财代码，或直接输入有效代码'))
+      if (!shares && !manualAmount) return setError(t('请填写持有份额，或填写手动市值'))
     }
 
     setBusy(true)
@@ -248,9 +273,8 @@ export function AssetModal({
               meta: {
                 kind: 'savings' as const,
                 bank: bank.trim(),
-                savingsType,
-                termMonths:
-                  savingsType === '定期' && termMonths ? Number(termMonths) : undefined,
+                savingsType: savingsType === '其他' ? customSavingsType.trim() : savingsType,
+                termMonths: savingsType === '定期' && termMonths ? Number(termMonths) : undefined,
                 annualRate: annualRate ? Number(annualRate) : undefined,
                 rateSource,
                 rateAsOf: rateSource === 'reference' ? rateAsOf || undefined : undefined,
@@ -289,7 +313,7 @@ export function AssetModal({
               }
       const next = await api.assets.upsert(input)
       setState(next)
-      showToast(asset ? t("资产已更新") : t("资产已添加"), 'success')
+      showToast(asset ? t('资产已更新') : t('资产已添加'), 'success')
       onClose()
     } catch (requestError) {
       setError(errorText(requestError))
@@ -300,22 +324,23 @@ export function AssetModal({
 
   return (
     <Modal
-      title={asset ? t("编辑资产") : t("添加资产")}
-      subtitle={t("金额以 {0} 录入（可在资产表头切换币种）", {"0": code})}
+      title={asset ? t('编辑资产') : t('添加资产')}
+      subtitle={t('金额以 {0} 录入（可在资产表头切换币种）', { '0': code })}
       onClose={onClose}
       width={640}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            {t("取消")}</Button>
+            {t('取消')}
+          </Button>
           <Button loading={busy} onClick={() => void save()}>
-            {asset ? t("保存修改") : t("添加资产")}
+            {asset ? t('保存修改') : t('添加资产')}
           </Button>
         </>
       }
     >
       <div className="form-stack">
-        <Field label={t("资产类型")}>
+        <Field label={t('资产类型')}>
           <Segmented
             value={type}
             onChange={(value) => setType(value)}
@@ -328,12 +353,17 @@ export function AssetModal({
         </Field>
 
         <div className="form-grid">
-          <Field label={t("资产名称")}>
-            <TextInput value={name} onChange={setName} placeholder={t("例如：招商银行活期、茅台股票")} maxLength={50} />
+          <Field label={t('资产名称')}>
+            <TextInput
+              value={name}
+              onChange={setName}
+              placeholder={t('例如：招商银行活期、茅台股票')}
+              maxLength={50}
+            />
           </Field>
 
           {type === 'savings' || type === 'realestate' ? (
-            <Field label={t("金额（{0}）", {"0": code})}>
+            <Field label={t('金额（{0}）', { '0': code })}>
               <TextInput
                 value={amount}
                 onChange={setAmount}
@@ -349,7 +379,7 @@ export function AssetModal({
         {type === 'savings' ? (
           <>
             <div className="form-grid">
-              <Field label={t("银行")}>
+              <Field label={t('银行')}>
                 <SelectInput
                   value={commonBank}
                   onChange={(value) => {
@@ -365,16 +395,16 @@ export function AssetModal({
                     applyReference(value, savingsType, termMonths)
                   }}
                 >
-                  <option value="">{t("请选择银行")}</option>
+                  <option value="">{t('请选择银行')}</option>
                   {BANK_NAMES.map((item) => (
                     <option key={item} value={item}>
                       {t(item)}
                     </option>
                   ))}
-                  <option value="__custom">{t("其他银行（手动输入）")}</option>
+                  <option value="__custom">{t('其他银行（手动输入）')}</option>
                 </SelectInput>
               </Field>
-              <Field label={t("储蓄类型")}>
+              <Field label={t('储蓄类型')}>
                 <SelectInput
                   value={savingsType}
                   onChange={(value) => {
@@ -386,15 +416,25 @@ export function AssetModal({
                 >
                   {SAVINGS_TYPES.map((item) => (
                     <option key={item} value={item}>
-                      {t(item)}
+                      {item === '其他' ? t('其他（自定义输入）') : savingsTypeLabel(item)}
                     </option>
                   ))}
                 </SelectInput>
               </Field>
             </div>
 
+            {savingsType === '其他' ? (
+              <Field label={t('自定义储蓄类型')}>
+                <TextInput
+                  value={customSavingsType}
+                  onChange={setCustomSavingsType}
+                  maxLength={30}
+                  placeholder={t('输入储蓄类型名称')}
+                />
+              </Field>
+            ) : null}
             {commonBank === '__custom' ? (
-              <Field label={t("银行名称")}>
+              <Field label={t('银行名称')}>
                 <TextInput
                   value={bank}
                   onChange={(value) => {
@@ -406,14 +446,14 @@ export function AssetModal({
                       setRateConfirmedAt('')
                     }
                   }}
-                  placeholder={t("例如：某某银行")}
+                  placeholder={t('例如：某某银行')}
                   maxLength={40}
                 />
               </Field>
             ) : null}
 
             {savingsType === '定期' ? (
-              <Field label={t("定期期限")}>
+              <Field label={t('定期期限')}>
                 <SelectInput
                   value={termMonths}
                   onChange={(value) => {
@@ -421,7 +461,7 @@ export function AssetModal({
                     applyReference(bank, savingsType, value)
                   }}
                 >
-                  <option value="">{t("请选择期限")}</option>
+                  <option value="">{t('请选择期限')}</option>
                   {SAVINGS_TERMS.map((item) => (
                     <option key={item.months} value={String(item.months)}>
                       {item.label}
@@ -432,8 +472,8 @@ export function AssetModal({
             ) : null}
 
             <Field
-              label={t("年利率（%）")}
-              hint={t("AI 会参考银行、储蓄类型、期限和利率分析储蓄结构。")}
+              label={t('年利率（%）')}
+              hint={t('AI 会参考银行、储蓄类型、期限和利率分析储蓄结构。')}
             >
               <TextInput
                 value={annualRate}
@@ -447,61 +487,92 @@ export function AssetModal({
                 min={0}
                 max={100}
                 step={0.01}
-                placeholder={reference ? t("参考 {0}%", {"0": reference.rate}) : t("请输入实际年利率")}
+                placeholder={
+                  reference ? t('参考 {0}%', { '0': reference.rate }) : t('请输入实际年利率')
+                }
               />
             </Field>
 
             {reference && rateSource !== 'manual' ? (
               <div className="rate-card">
                 <div className="rate-card-main">
-                  <strong>{t("参考年利率")}{reference.rate}%</strong>
+                  <strong>
+                    {t('参考年利率')}
+                    {reference.rate}%
+                  </strong>
                   <span>
-                    {t("截至")}{reference.asOf} · {t(BANK_RATE_SOURCE)}{t("；可能随银行调整，请以实际挂牌为准")}</span>
+                    {t('截至')}
+                    {reference.asOf} · {t(BANK_RATE_SOURCE)}
+                    {t('；可能随银行调整，请以实际挂牌为准')}
+                  </span>
                 </div>
                 <div className="row-actions">
                   {rateSource === 'reference' && rateConfirmedAt ? (
-                    <Badge tone="success">{t("已确认")}</Badge>
+                    <Badge tone="success">{t('已确认')}</Badge>
                   ) : null}
                   <Button size="sm" variant="soft" onClick={useReference}>
-                    {t("确认使用")}</Button>
+                    {t('确认使用')}
+                  </Button>
                   <Button size="sm" variant="ghost" onClick={switchToManualRate}>
-                    {t("手动填写")}</Button>
+                    {t('手动填写')}
+                  </Button>
                 </div>
               </div>
             ) : null}
 
             {!reference && savingsType === '定期' ? (
               <p className="form-tip">
-                {t("该银行/期限暂无内置参考利率，请填写最近一次在银行看到的实际年利率。")}</p>
+                {t('该银行/期限暂无内置参考利率，请填写最近一次在银行看到的实际年利率。')}
+              </p>
             ) : null}
 
             {estimatedInterest > 0 ? (
               <p className="form-tip">
-                {savingsType === '定期' ? t("预计到期利息") : t("预计年利息")}：
-                {formatCNY(estimatedInterest, settings)}{t("（按单利估算，仅供参考）")}</p>
+                {savingsType === '定期' ? t('预计到期利息') : t('预计年利息')}：
+                {formatCNY(estimatedInterest, settings)}
+                {t('（按单利估算，仅供参考）')}
+              </p>
             ) : null}
           </>
         ) : null}
 
         {type === 'realestate' ? (
-          <Field label={t("位置 / 备注")}>
-            <TextInput value={location} onChange={setLocation} placeholder={t("例如：上海市浦东新区")} maxLength={120} />
+          <Field label={t('位置 / 备注')}>
+            <TextInput
+              value={location}
+              onChange={setLocation}
+              placeholder={t('例如：上海市浦东新区')}
+              maxLength={120}
+            />
           </Field>
         ) : null}
 
         {type === 'investment' ? (
           <>
             <div className="form-grid">
-              <Field label={t("平台名称（可选）")}>
-                <TextInput value={platformName} onChange={setPlatformName} maxLength={50} placeholder={t("例如：支付宝、基金公司官网")} />
+              <Field label={t('平台名称（可选）')}>
+                <TextInput
+                  value={platformName}
+                  onChange={setPlatformName}
+                  maxLength={50}
+                  placeholder={t('例如：支付宝、基金公司官网')}
+                />
               </Field>
-              <Field label={t("平台网页链接（可选）")} hint={t("填写 http:// 或 https:// 地址，保存后可用默认浏览器打开。")}>
-                <TextInput value={platformUrl} onChange={setPlatformUrl} maxLength={2048} placeholder="https://…" />
+              <Field
+                label={t('平台网页链接（可选）')}
+                hint={t('填写 http:// 或 https:// 地址，保存后可用默认浏览器打开。')}
+              >
+                <TextInput
+                  value={platformUrl}
+                  onChange={setPlatformUrl}
+                  maxLength={2048}
+                  placeholder="https://…"
+                />
               </Field>
             </div>
             <Field
-              label={t("市场 / 类型")}
-              hint={t("场外基金支持支付宝、天天基金等 6 位基金代码；股票/ETF 可保持自动识别。")}
+              label={t('市场 / 类型')}
+              hint={t('场外基金支持支付宝、天天基金等 6 位基金代码；股票/ETF 可保持自动识别。')}
             >
               <SelectInput
                 value={marketMode}
@@ -511,18 +582,18 @@ export function AssetModal({
                   setResults([])
                 }}
               >
-                <option value="auto">{t("自动识别（股票 / 场内 ETF）")}</option>
-                <option value="of">{t("场外基金（支付宝 / 天天基金等）")}</option>
-                <option value="sh">{t("沪市")}</option>
-                <option value="sz">{t("深市")}</option>
-                <option value="bj">{t("北交所")}</option>
-                <option value="hk">{t("港股")}</option>
-                <option value="us">{t("美股")}</option>
+                <option value="auto">{t('自动识别（股票 / 场内 ETF）')}</option>
+                <option value="of">{t('场外基金（支付宝 / 天天基金等）')}</option>
+                <option value="sh">{t('沪市')}</option>
+                <option value="sz">{t('深市')}</option>
+                <option value="bj">{t('北交所')}</option>
+                <option value="hk">{t('港股')}</option>
+                <option value="us">{t('美股')}</option>
               </SelectInput>
             </Field>
             <Field
-              label={t("理财代码")}
-              hint={t("支持 A 股、场内 ETF、港股、美股、场外基金；输入中文名或代码搜索。")}
+              label={t('理财代码')}
+              hint={t('支持 A 股、场内 ETF、港股、美股、场外基金；输入中文名或代码搜索。')}
             >
               {selected ? (
                 <div className="ticker-selected">
@@ -544,13 +615,13 @@ export function AssetModal({
                     <TextInput
                       value={query}
                       onChange={setQuery}
-                      placeholder={t("搜索 600519 / 510300 / 00700 / AAPL")}
+                      placeholder={t('搜索 600519 / 510300 / 00700 / AAPL')}
                       maxLength={40}
                     />
                   </div>
                   {searching ? (
                     <div className="ticker-loading">
-                      <Spinner label={t("搜索中…")} />
+                      <Spinner label={t('搜索中…')} />
                     </div>
                   ) : null}
                   {results.length > 0 ? (
@@ -575,21 +646,40 @@ export function AssetModal({
 
             {selected?.market === 'of' || marketMode === 'of' ? (
               <p className="form-tip">
-                {t("场外基金没有交易所实时价，按 T+1 净值估值；有盘中估值时优先显示估值。 货币基金按 1 元净值估值，行情显示万份收益。接口失败时可填写手动市值。")}</p>
+                {t(
+                  '场外基金没有交易所实时价，按 T+1 净值估值；有盘中估值时优先显示估值。 货币基金按 1 元净值估值，行情显示万份收益。接口失败时可填写手动市值。'
+                )}
+              </p>
             ) : null}
 
             <div className="form-grid">
-              <Field label={t("持有份额（可选）")} hint={t("填写后按行情自动估算市值。")}>
-
-                <TextInput value={shares} onChange={setShares} type="number" min={0} step={0.0001} placeholder={t("例如 100")} />
+              <Field label={t('持有份额（可选）')} hint={t('填写后按行情自动估算市值。')}>
+                <TextInput
+                  value={shares}
+                  onChange={setShares}
+                  type="number"
+                  min={0}
+                  step={0.0001}
+                  placeholder={t('例如 100')}
+                />
               </Field>
-              <Field label={t("成本（{0}，可选）", {"0": code})}>
-                <TextInput value={cost} onChange={setCost} type="number" min={0} step={0.01} placeholder={t("总成本")} />
+              <Field label={t('成本（{0}，可选）', { '0': code })}>
+                <TextInput
+                  value={cost}
+                  onChange={setCost}
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  placeholder={t('总成本')}
+                />
               </Field>
             </div>
 
             {!shares ? (
-              <Field label={t("手动市值（{0}）", {"0": code})} hint={t("未填写份额时，需要手动维护该理财的市值。")}>
+              <Field
+                label={t('手动市值（{0}）', { '0': code })}
+                hint={t('未填写份额时，需要手动维护该理财的市值。')}
+              >
                 <TextInput
                   value={manualAmount}
                   onChange={setManualAmount}
@@ -603,14 +693,17 @@ export function AssetModal({
           </>
         ) : null}
 
-        <Field label={t("备注（可选）")}>
-          <TextArea value={note} onChange={setNote} rows={2} placeholder={t("补充说明")} />
+        <Field label={t('备注（可选）')}>
+          <TextArea value={note} onChange={setNote} rows={2} placeholder={t('补充说明')} />
         </Field>
 
         {error ? <div className="form-error">{localizeGeneratedText(error)}</div> : null}
         <p className="form-tip">
-          {t("当前显示币种：")}{code}
-          {custom ? `（${custom.name}）` : ''}{t("。资产内部以人民币为基准换算，切换币种只改变显示。")}</p>
+          {t('当前显示币种：')}
+          {code}
+          {custom ? `（${custom.name}）` : ''}
+          {t('。资产内部以人民币为基准换算，切换币种只改变显示。')}
+        </p>
       </div>
     </Modal>
   )

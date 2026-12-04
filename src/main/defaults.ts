@@ -1,7 +1,7 @@
 import type { AppState, PersistedData, Settings } from '../shared/types'
 import { defaultMemorySettings, emptyMemories } from '../shared/memory'
 
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 
 export const FALLBACK_FX_RATES: Record<string, number> = {
   CNY: 1,
@@ -37,6 +37,9 @@ export function defaultSettings(): Settings {
       }
     },
     pet: {
+      name: '',
+      systemPrompt: '',
+      shareContext: false,
       enabled: true,
       builtinId: 'blue',
       size: 'md',
@@ -64,6 +67,7 @@ export function defaultSettings(): Settings {
 
 export function defaultState(): AppState {
   return {
+    petChat: [],
     settings: defaultSettings(),
     assets: [],
     transactions: [],

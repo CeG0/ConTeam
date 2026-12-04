@@ -70,8 +70,8 @@ function setup() {
     store,
     session,
     ai: new AiService(),
-    pet: { pushRuntime: vi.fn(), applySettings: async () => {} },
-    auth: {},
+    pet: { pushRuntime: vi.fn(), applySettings: async () => {}, showChat: vi.fn(), clearBubble: vi.fn(), setLocked: vi.fn(), destroy: vi.fn(), setChatLifecycle: vi.fn() },
+    auth: { status: (loggedIn: boolean, locked: boolean) => ({ loggedIn, locked, hasAccount: true, username: 'qa' }) },
     scheduler: {},
     backups: {},
     reports: { clear: vi.fn() },
@@ -434,5 +434,61 @@ describe('V1.4.2 language settings through real IPC', () => {
     session.username = null as any
     expect(await invoke('app:language')).toBe('zh-CN')
     await expect(invoke('settings:update', { language: 'en-US' })).rejects.toThrow()
+  })
+})
+
+describe('V1.4.3 custom categories through real IPC', () => {
+  it('saves user category names and custom savings types verbatim across language, backup and reload', async () => {
+    const { invoke, store } = setup()
+    await invoke('settings:update', { language: 'en-US' })
+    const result = await invoke('assets:upsert', { name: 'Account', type: 'savings', amount: 1000, meta: { kind: 'savings', bank: 'Custom Bank', savingsType: '项目保障金', annualRate: 0.5 } })
+    const account = result.assets[0]
+    await invoke('finance:add-transaction', { type: 'expense', date: localDateKey(), category: ' 学习材料 ', amount: 5, accountId: account.id })
+    await invoke('finance:add-transaction', { type: 'income', date: localDateKey(), category: '学习材料', amount: 10, accountId: account.id })
+    expect(store.get().transactions.map((tx) => tx.category)).toEqual(['学习材料', '学习材料'])
+    expect(store.get().assets[0].meta).toMatchObject({ savingsType: '项目保障金' })
+    const restored = new StoreService()
+    await restored.replaceAll(sanitizeStateForBackup(store.get()) as any)
+    expect(restored.get().transactions).toEqual(store.get().transactions)
+    expect(restored.get().assets[0].meta).toMatchObject({ savingsType: '项目保障金' })
+    const before = structuredClone(store.get())
+    await expect(invoke('finance:add-transaction', { type: 'expense', date: localDateKey(), category: 'x'.repeat(31), amount: 5 })).rejects.toThrow('30')
+    expect(store.get()).toEqual(before)
+  })
+})
+
+
+describe('V1.4.4 companion IPC and persistence', () => {
+  it('validates and saves names, persona and opt-in atomically', async () => {
+    const { invoke, store } = setup()
+    await invoke('pet:update', { name: '  Mimi  ', systemPrompt: 'Be friendly.', shareContext: true })
+    expect(store.get().settings.pet).toMatchObject({ name: 'Mimi', systemPrompt: 'Be friendly.', shareContext: true })
+    const previous = structuredClone(store.get())
+    for (const update of [{ name: 'x'.repeat(25) }, { systemPrompt: 'x'.repeat(4001) }, { shareContext: 'false' }, { name: 'a\nb' }]) await expect(invoke('pet:update', update)).rejects.toThrow()
+    expect(store.get()).toEqual(previous)
+  })
+  it('stores pet replies separately and includes them in backup/restore without exposing the API key', async () => {
+    const { invoke, store } = setup()
+    store.get().settings.ai.apiKeyEnc = 'enc'; store.get().settings.ai.consentAt = 'yes'
+    vi.mocked(net.fetch).mockResolvedValue(response('A friendly pet answer.'))
+    expect(await invoke('pet:chat-send', 'Hello')).toEqual({ ok: true })
+    expect(store.get().petChat.map((message) => message.role)).toEqual(['user', 'assistant'])
+    expect(store.get().chat).toEqual([])
+    const backup = sanitizeStateForBackup(store.get()), restored = new StoreService()
+    expect(backup.settings.ai.apiKeyEnc).toBeUndefined(); await restored.replaceAll(backup)
+    expect(restored.get().petChat).toEqual(store.get().petChat)
+    await invoke('pet:chat-clear'); expect(store.get().petChat).toEqual([])
+  })
+  it('stops a pending pet request on app lock and rejects locked pet operations', async () => {
+    const { invoke, store } = setup()
+    store.get().settings.ai.apiKeyEnc = 'enc'; store.get().settings.ai.consentAt = 'yes'
+    let finish!: (value: Response) => void
+    vi.mocked(net.fetch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const pending = invoke('pet:chat-send', 'Wait')
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    await invoke('auth:lock'); finish(response('Late pet answer'))
+    expect((await pending).ok).toBe(false); expect(store.get().petChat).toEqual([])
+    await expect(invoke('pet:chat-preview')).rejects.toThrow()
+    await expect(invoke('pet:update', { name: 'Changed' })).rejects.toThrow()
   })
 })

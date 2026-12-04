@@ -29,6 +29,9 @@ export function testSettings(overrides: Partial<PublicSettings> = {}): PublicSet
       }
     },
     pet: {
+      name: '',
+      systemPrompt: '',
+      shareContext: false,
       enabled: true,
       builtinId: 'blue',
       size: 'md',
@@ -55,6 +58,7 @@ export function testSettings(overrides: Partial<PublicSettings> = {}): PublicSet
 
 export function testState(overrides: Partial<AppState> = {}): AppState {
   return {
+    petChat: [],
     settings: testSettings() as AppState['settings'],
     assets: [],
     transactions: [],

@@ -1,3 +1,4 @@
+import { categoryLabel } from '@shared/categories'
 import { localizeGeneratedText } from '@shared/i18n'
 import { t } from "@shared/i18n"
 import React, { useEffect, useMemo, useState } from 'react'
@@ -356,12 +357,12 @@ export function ReportModal({
                 <div className="report-chips">
                   {allCategories.map((category) => (
                     <button
-                      key={category}
+                      key={categoryLabel(category)}
                       type="button"
                       className={categories.includes(category) ? 'active' : ''}
                       onClick={() => toggleCategory(category)}
                     >
-                      {category}
+                      {categoryLabel(category)}
                     </button>
                   ))}
                 </div>
