@@ -1,3 +1,6 @@
+import { PetChatService } from './petChatService'
+import { petSettingText } from '../shared/petChat'
+import { cleanCategory } from '../shared/categories'
 import { t } from "../shared/i18n"
 import {
   app,
@@ -125,6 +128,7 @@ export interface IpcApi {
   broadcastState: () => void
   broadcastAuth: () => void
   lockForSystem: () => void
+  onStateSaved: () => void
 }
 
 interface ChatRequest {
@@ -293,6 +297,8 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     reports,
     quitApp
   } = deps
+  const petChat = new PetChatService({ getState: () => store.get(), mutate: (update) => store.mutate(update), isUnlocked: () => Boolean(session.username) && !session.locked, context: () => buildPromptContext(store, session), ai, display: (text, busy, error, truncated, system) => pet.showChat(text, busy, error, truncated, system) })
+  pet.setChatLifecycle?.({ cancel: () => petChat.cancel(), settingsChanged: () => petChat.settingsChanged() })
   const activeChats = new Map<string, ChatRequest>()
   const memoryJobs = new Map<ConKind, AbortController>()
 
@@ -417,6 +423,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   const lockSession = (): void => {
     if (!session.username || session.locked) return
     session.locked = true
+    petChat.cancel()
     for (const request of activeChats.values()) request.controller.abort()
     for (const controller of memoryJobs.values()) controller.abort()
     activeChats.clear()
@@ -536,7 +543,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   const applySettingsUpdate = async (
     update: SettingsUpdate
   ): Promise<PublicState> => {
-    requireAuth(session)
+    requireUnlocked(session)
     if (!update || typeof update !== 'object') throw new Error(t("设置参数无效"))
     if (update.language !== undefined && !isAppLanguage(update.language)) throw new Error(t("不支持的软件语言"))
     if (update.displayCurrency) validateCurrency(update.displayCurrency)
@@ -681,6 +688,12 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       }
       if (update.pet) {
         const petUpdate = update.pet
+        if (petUpdate.name !== undefined) settings.pet.name = petSettingText(petUpdate.name, 'name')
+        if (petUpdate.systemPrompt !== undefined) settings.pet.systemPrompt = petSettingText(petUpdate.systemPrompt, 'systemPrompt')
+        if (petUpdate.shareContext !== undefined) {
+          if (typeof petUpdate.shareContext !== 'boolean') throw new Error(t('桌宠数据共享选项无效'))
+          settings.pet.shareContext = petUpdate.shareContext
+        }
         if (petUpdate.builtinId !== undefined) {
           const builtinId = cleanText(petUpdate.builtinId, 20) || 'blue'
           settings.pet.builtinId =
@@ -774,6 +787,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       }
       syncPortfolio(draft)
     })
+    petChat.settingsChanged()
     await pet.applySettings()
     broadcastState()
     return currentPublicState(store, session)
@@ -823,6 +837,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   })
 
   handle('auth:logout', async () => {
+    petChat.cancel()
     for (const controller of memoryJobs.values()) controller.abort()
     for (const request of activeChats.values()) request.controller.abort()
     activeChats.clear()
@@ -938,7 +953,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
 
     if (input.meta.kind === 'savings') {
       const bank = cleanText(input.meta.bank, 40)
-      const savingsType = cleanText(input.meta.savingsType, 30)
+      const savingsType = cleanCategory(input.meta.savingsType, '活期')
       if (!bank) throw new Error(t("请填写银行名称"))
       const amount = validNumber(input.amount, 0)
       amountCNY = displayToCNY(amount, state.settings)
@@ -956,7 +971,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       meta = {
         kind: 'savings',
         bank,
-        savingsType: savingsType || t("活期"),
+        savingsType,
         termMonths,
         annualRate:
           input.meta.annualRate === undefined || input.meta.annualRate === null
@@ -1109,7 +1124,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       id: randomId('tx-'),
       date: input.date,
       type: input.type,
-      category: cleanText(input.category, 30) || t("其他"),
+      category: cleanCategory(input.category),
       note: cleanText(input.note, 120) || undefined,
       amount,
       currency: displayCode(state.settings),
@@ -1747,23 +1762,28 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
 
   // ---------- pet ----------
   handle('pet:runtime', () => pet.runtime())
+  handle('pet:chat-preview', () => { requireUnlocked(session); return petChat.preview() })
+  handle('pet:chat-send', async (_event, text: string) => { requireUnlocked(session); const result = await petChat.send(text); if (result.ok) broadcastState(); return result })
+  handle('pet:chat-cancel', () => { requireUnlocked(session); petChat.cancel(true) })
+  handle('pet:chat-clear', async () => { requireUnlocked(session); await petChat.clear(); broadcastState() })
   handle('pet:context', () => {
-    requireAuth(session)
+    requireUnlocked(session)
     return pet.context()
   })
   handle('pet:update', async (_event, update: Partial<PetSettings>) => {
-    requireAuth(session)
+    requireUnlocked(session)
     return applySettingsUpdate({ pet: update })
   })
   handle('pet:action', async (_event, action: PetAction) => {
-    requireAuth(session)
+    requireUnlocked(session)
+    if (!action || typeof action !== 'object' || typeof action.kind !== 'string') throw new Error(t('桌宠操作无效'))
     await pet.handleAction(action)
   })
   handle('pet:clear-bubble', () => {
     pet.clearBubble()
   })
   handle('pet:choose-image', async () => {
-    requireAuth(session)
+    requireUnlocked(session)
     const result = await pet.chooseImage()
     if (result.ok) broadcastState()
     return result
@@ -1935,6 +1955,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       for (const controller of memoryJobs.values()) controller.abort()
       for (const request of activeChats.values()) request.controller.abort()
       reports.clear()
+      petChat.cancel(); pet.clearBubble()
       const imported = data as unknown as Partial<AppState>
       const importedSettings: Settings = {
         ...current.settings,
@@ -1985,6 +2006,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         checkins: (imported.checkins || []) as AppState['checkins'],
         analyses: (imported.analyses || []) as AppState['analyses'],
         chat: (imported.chat || []) as AppState['chat'],
+        petChat: imported.petChat || [],
         chatArchives: (imported.chatArchives || []) as AppState['chatArchives'],
         aiMemories: imported.aiMemories || emptyMemories(),
         diet: imported.diet || { recipes: [], beacons: [], revisions: [] },
@@ -2067,6 +2089,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       for (const controller of memoryJobs.values()) controller.abort()
       for (const request of activeChats.values()) request.controller.abort()
       reports.clear()
+      petChat.cancel(); pet.clearBubble()
       await backups.restore(cleanText(name, 80))
       await pet.applySettings()
       broadcastState()
@@ -2092,5 +2115,5 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     reports.discard(cleanText(token, 80))
   })
 
-  return { broadcastState, broadcastAuth, lockForSystem: lockSession }
+  return { broadcastState, broadcastAuth, lockForSystem: lockSession, onStateSaved: () => petChat.settingsChanged() }
 }

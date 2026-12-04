@@ -192,8 +192,8 @@ export function TextInput({
   onChange: (value: string) => void
   placeholder?: string
   type?: string
-  min?: number
-  max?: number
+  min?: number | string
+  max?: number | string
   step?: number
   autoFocus?: boolean
   disabled?: boolean
@@ -222,11 +222,13 @@ export function TextArea({
   value,
   onChange,
   placeholder,
+  maxLength,
   rows = 3
 }: {
   value: string
   onChange: (value: string) => void
   placeholder?: string
+  maxLength?: number
   rows?: number
 }): React.ReactElement {
   return (
@@ -234,6 +236,7 @@ export function TextArea({
       className="input textarea"
       value={value}
       rows={rows}
+      maxLength={maxLength}
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
     />
@@ -293,10 +296,12 @@ export function Segmented<T extends string>({
 export function Toggle({
   checked,
   onChange,
+  ariaLabel,
   label
 }: {
   checked: boolean
   onChange: (checked: boolean) => void
+  ariaLabel?: string
   label?: ReactNode
 }): React.ReactElement {
   return (
@@ -304,6 +309,7 @@ export function Toggle({
       type="button"
       className={`toggle ${checked ? 'on' : ''}`}
       aria-pressed={checked}
+      aria-label={ariaLabel}
       onClick={() => onChange(!checked)}
     >
       <span className="toggle-track">

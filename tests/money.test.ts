@@ -37,6 +37,7 @@ function settings(overrides: Partial<PublicSettings> = {}): PublicSettings {
       }
     },
     pet: {
+      name: '', systemPrompt: '', shareContext: false,
       enabled: true,
       builtinId: 'blue',
       size: 'md',

@@ -192,6 +192,10 @@ export interface ConTeamApi {
   pet: {
     runtime(): Promise<PetRuntime>
     context(): Promise<PetRuntime>
+    chatSend(text: string): Promise<BasicResult>
+    chatCancel(): Promise<void>
+    chatClear(): Promise<void>
+    chatPreview(): Promise<AiPreviewResult>
     update(update: Partial<PetSettings>): Promise<PublicState>
     action(action: PetAction): Promise<void>
     clearBubble(): Promise<void>

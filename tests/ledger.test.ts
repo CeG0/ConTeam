@@ -100,7 +100,7 @@ describe('linked savings transactions', () => {
     const migrated = migratePersistedData({ ...state, schemaVersion: 2 })
     expect(migrated.data.assets?.[0].amountCNY).toBe(1000)
     expect(migrated.data.transactions?.[0].accountId).toBeUndefined()
-    expect(migrated.data.schemaVersion).toBe(5)
+    expect(migrated.data.schemaVersion).toBe(6)
     expect(migrated.data.diet?.recipes).toEqual([])
   })
 })

@@ -1,3 +1,4 @@
+import { categoryLabel, savingsTypeLabel } from '../shared/categories'
 import { t, getLanguage, localizeGeneratedText } from "../shared/i18n"
 import type { ReportData } from '../shared/reportTypes'
 import type { AssetType, PublicSettings } from '../shared/types'
@@ -214,7 +215,7 @@ function economySections(data: ReportData): string {
                 const meta = asset.meta
                 const detail =
                   meta.kind === 'savings'
-                    ? `${meta.bank} · ${meta.savingsType}`
+                    ? `${t(meta.bank)} · ${savingsTypeLabel(meta.savingsType)}`
                     : meta.kind === 'realestate'
                       ? meta.location || t("不动产")
                       : `${meta.code}${meta.shares ? t(" · {0} 份", {"0": meta.shares}) : ''}`
@@ -234,7 +235,7 @@ function economySections(data: ReportData): string {
               .map(
                 (item) =>
                   `<tr><td>${item.type === 'income' ? t("收入") : t("支出")}</td><td>${escapeHtml(
-                    item.category
+                    categoryLabel(item.category)
                   )}</td><td class="right">${money(data, item.amountCNY)}</td><td class="right">${item.count}</td></tr>`
               )
               .join('')}</tbody></table>`
@@ -253,7 +254,7 @@ function economySections(data: ReportData): string {
           .map(
             (item) =>
               `<tr><td>${item.date}</td><td>${item.type === 'income' ? t("收入") : t("支出")}</td><td>${escapeHtml(
-                item.category
+                categoryLabel(item.category)
               )}</td><td class="right">${money(data, item.amountCNY, item.type === 'income')}</td>${
                 data.options.includeNotes
                   ? `<td>${escapeHtml(item.note || '')}</td>`

@@ -112,3 +112,15 @@ it('commits the language preference only after its write succeeds', async () => 
   expect(getLanguage()).toBe('en-GB')
   setLanguage('zh-CN')
 })
+
+it('upgrades V1.4.3 preferences with independent pet history while retaining business records', async () => {
+  const store = new StoreService()
+  const previous = structuredClone(store.get())
+  const legacy = structuredClone(previous) as any
+  legacy.schemaVersion = 5
+  delete legacy.petChat; delete legacy.settings.pet.name; delete legacy.settings.pet.systemPrompt; delete legacy.settings.pet.shareContext
+  await store.replaceAll(legacy)
+  expect(store.get().settings.pet).toMatchObject({ name: '', systemPrompt: '', shareContext: false })
+  expect(store.get().petChat).toEqual([])
+  expect(store.get().assets).toEqual(previous.assets); expect(store.get().plans).toEqual(previous.plans); expect(store.get().transactions).toEqual(previous.transactions)
+})

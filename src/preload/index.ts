@@ -101,6 +101,10 @@ const api: ConTeamApi = {
   pet: {
     runtime: () => ipcRenderer.invoke('pet:runtime'),
     context: () => ipcRenderer.invoke('pet:context'),
+    chatSend: (text) => ipcRenderer.invoke('pet:chat-send', text),
+    chatCancel: () => ipcRenderer.invoke('pet:chat-cancel'),
+    chatClear: () => ipcRenderer.invoke('pet:chat-clear'),
+    chatPreview: () => ipcRenderer.invoke('pet:chat-preview'),
     update: (update) => ipcRenderer.invoke('pet:update', update),
     action: (action) => ipcRenderer.invoke('pet:action', action),
     clearBubble: () => ipcRenderer.invoke('pet:clear-bubble'),
