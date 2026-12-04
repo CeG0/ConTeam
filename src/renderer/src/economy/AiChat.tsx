@@ -1,4 +1,4 @@
-import { AmountScope, AmountEye, PrivateRegion } from '../components/AmountPrivacy'
+import { PrivacyScope, PrivacyEye, PrivateRegion } from '../components/Privacy'
 import { t } from '@shared/i18n'
 import React, { useEffect, useRef, useState } from 'react'
 import { Bot, History, Plus, RotateCcw, Send, Settings2, Square, Trash2, User } from 'lucide-react'
@@ -146,7 +146,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
 
   return (
     <>
-      <AmountScope key={con}>
+      <PrivacyScope key={con} scopeId={`chat:${con}`} setting="hideAiChat">
         <Card
           title={
             <span className="chat-title">
@@ -162,7 +162,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
           bodyClassName="chat-body"
           actions={
             <>
-              {con === 'economy' ? <AmountEye label={t('AI 对话内容')} /> : null}
+              <PrivacyEye label={t('AI 对话内容')} />
               <IconButton title={t('新对话（归档当前）')} onClick={() => void newChat()}>
                 <Plus size={16} />
               </IconButton>
@@ -222,7 +222,9 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                   {message.role === 'assistant' ? <Bot size={16} /> : <User size={16} />}
                 </div>
                 <div className="chat-bubble-wrap">
-                  <PrivateRegion className="chat-bubble" text={message.content} />
+                  <PrivateRegion className="chat-bubble" hiddenText={t('AI 内容已隐藏')}>
+                    {message.content}
+                  </PrivateRegion>
                   {message.truncated ? (
                     <span className="chat-truncated">
                       {t('输出可能不完整 · 可重试或关闭思考模式')}
@@ -241,8 +243,9 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                 <div className="chat-bubble-wrap">
                   <PrivateRegion
                     className="chat-bubble streaming"
-                    text={streaming.text || t('正在思考…')}
+                    hiddenText={t('AI 内容已隐藏')}
                   >
+                    {streaming.text || t('正在思考…')}
                     <span className="typing-cursor" />
                   </PrivateRegion>
                 </div>
@@ -316,7 +319,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
           )}
           <p className="chat-disclaimer">{t('AI 分析仅供参考，不构成投资建议。')}</p>
         </Card>
-      </AmountScope>
+      </PrivacyScope>
       {archiveOpen ? (
         <Modal
           title={t('对话归档')}
@@ -338,71 +341,75 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
             </Button>
           }
         >
-          {archives.length === 0 ? (
-            <p className="muted">
-              {t('还没有归档对话。点击聊天顶部的「新对话」会把当前对话归档。')}
-            </p>
-          ) : (
-            <ul className="chat-archive-list">
-              {archives
-                .slice()
-                .reverse()
-                .map((archive) => (
-                  <li key={archive.id}>
-                    <div className="chat-archive-head">
-                      <div>
-                        <strong>{archive.title}</strong>
-                        <span>
-                          {formatDateTime(archive.archivedAt)} · {archive.messages.length}{' '}
-                          {t('条消息')}
-                        </span>
-                      </div>
-                      <div className="row-actions">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            setViewArchiveId((current) =>
-                              current === archive.id ? null : archive.id
-                            )
-                          }
-                        >
-                          {viewArchiveId === archive.id ? t('收起') : t('查看')}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          icon={<RotateCcw size={13} />}
-                          onClick={() => void restoreArchive(archive.id)}
-                        >
-                          {t('恢复')}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<Trash2 size={13} />}
-                          onClick={() => deleteArchive(archive)}
-                        >
-                          {t('删除')}
-                        </Button>
-                      </div>
-                    </div>
-                    {viewArchiveId === archive.id ? (
-                      <div className="chat-archive-messages">
-                        {archive.messages.map((message) => (
-                          <div key={message.id} className={`chat-archive-message ${message.role}`}>
-                            <Badge tone={message.role === 'user' ? 'info' : 'neutral'}>
-                              {message.role === 'user' ? t('我') : 'AI'}
-                            </Badge>
-                            <p>{message.content}</p>
+          <PrivacyScope scopeId={`chat:${con}`} setting="hideAiChat">
+            <PrivateRegion hiddenText={t('AI 内容已隐藏')}>
+              {archives.length === 0 ? (
+                <p className="muted">
+                  {t('还没有归档对话。点击聊天顶部的「新对话」会把当前对话归档。')}
+                </p>
+              ) : (
+                <ul className="chat-archive-list">
+                  {archives
+                    .slice()
+                    .reverse()
+                    .map((archive) => (
+                      <li key={archive.id}>
+                        <div className="chat-archive-head">
+                          <div>
+                            <strong>{archive.title}</strong>
+                            <span>
+                              {formatDateTime(archive.archivedAt)} · {archive.messages.length}{' '}
+                              {t('条消息')}
+                            </span>
                           </div>
-                        ))}
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-            </ul>
-          )}
+                          <div className="row-actions">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setViewArchiveId((current) =>
+                                  current === archive.id ? null : archive.id
+                                )
+                              }
+                            >
+                              {viewArchiveId === archive.id ? t('收起') : t('查看')}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="soft"
+                              icon={<RotateCcw size={13} />}
+                              onClick={() => void restoreArchive(archive.id)}
+                            >
+                              {t('恢复')}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<Trash2 size={13} />}
+                              onClick={() => deleteArchive(archive)}
+                            >
+                              {t('删除')}
+                            </Button>
+                          </div>
+                        </div>
+                        {viewArchiveId === archive.id ? (
+                          <div className="chat-archive-messages">
+                            {archive.messages.map((message) => (
+                              <div key={message.id} className={`chat-archive-message ${message.role}`}>
+                                <Badge tone={message.role === 'user' ? 'info' : 'neutral'}>
+                                  {message.role === 'user' ? t('我') : 'AI'}
+                                </Badge>
+                                <p>{message.content}</p>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </PrivateRegion>
+          </PrivacyScope>
         </Modal>
       ) : null}
     </>

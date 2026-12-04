@@ -1,4 +1,4 @@
-import { AmountScope, AmountEye, PrivateValue, PrivateRegion } from '../components/AmountPrivacy'
+import { PrivacyScope, PrivacyEye, PrivateValue, PrivateRegion } from '../components/Privacy'
 import { categoryLabel, savingsTypeLabel } from '@shared/categories'
 import { t } from '@shared/i18n'
 import React, { useState } from 'react'
@@ -14,9 +14,9 @@ import {
 } from 'lucide-react'
 import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
-import { formatCurrency, formatDateTime, formatPercent } from '../lib/format'
+import { formatDateCn, formatDateTime, todayKey } from '../lib/format'
 import { cnyToDisplay } from '@shared/money'
-import { Button, Card, EmptyState, IconButton } from '../components/ui'
+import { Button, Card, EmptyState, Field, IconButton, TextInput } from '../components/ui'
 import { AssetTable } from './AssetTable'
 import { AiChat } from './AiChat'
 
@@ -31,14 +31,14 @@ function SummaryCards(): React.ReactElement {
 
   return (
     <div className="summary-grid">
-      <AmountScope>
+      <PrivacyScope scopeId="summary:total">
         <div className="summary-card total">
           <div className="summary-icon">
             <Wallet size={18} />
           </div>
           <span className="summary-label">
             {t('总资产')}
-            <AmountEye label={t('总资产')} />
+            <PrivacyEye label={t('总资产')} />
           </span>
           <strong className="summary-value">
             {
@@ -54,16 +54,16 @@ function SummaryCards(): React.ReactElement {
             {state.settings.fx.source === 'auto' ? t('汇率已更新') : t('估算汇率')}
           </span>
         </div>
-      </AmountScope>
+      </PrivacyScope>
 
-      <AmountScope>
+      <PrivacyScope scopeId="summary:change">
         <div className={`summary-card change ${tone}`}>
           <div className="summary-icon">
             {delta.changeCNY >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
           </div>
           <span className="summary-label">
             {t('资产变化')}
-            <AmountEye label={t('资产变化')} />
+            <PrivacyEye label={t('资产变化')} />
           </span>
           <strong className="summary-value">
             {
@@ -91,16 +91,16 @@ function SummaryCards(): React.ReactElement {
             )}
           </span>
         </div>
-      </AmountScope>
+      </PrivacyScope>
 
-      <AmountScope>
+      <PrivacyScope scopeId="summary:expense">
         <div className="summary-card expense">
           <div className="summary-icon">
             <ArrowDownRight size={18} />
           </div>
           <span className="summary-label">
             {t('今日支出')}
-            <AmountEye label={t('今日支出')} />
+            <PrivacyEye label={t('今日支出')} />
           </span>
           <strong className="summary-value">
             {
@@ -115,16 +115,16 @@ function SummaryCards(): React.ReactElement {
             {derived.today.expenseCount} {t('笔记录')}
           </span>
         </div>
-      </AmountScope>
+      </PrivacyScope>
 
-      <AmountScope>
+      <PrivacyScope scopeId="summary:income">
         <div className="summary-card income">
           <div className="summary-icon">
             <ArrowUpRight size={18} />
           </div>
           <span className="summary-label">
             {t('今日收入')}
-            <AmountEye label={t('今日收入')} />
+            <PrivacyEye label={t('今日收入')} />
           </span>
           <strong className="summary-value">
             {
@@ -139,7 +139,7 @@ function SummaryCards(): React.ReactElement {
             {derived.today.incomeCount} {t('笔记录')}
           </span>
         </div>
-      </AmountScope>
+      </PrivacyScope>
     </div>
   )
 }
@@ -169,7 +169,7 @@ function DailyAnalysisCard(): React.ReactElement {
   }
 
   return (
-    <AmountScope>
+    <PrivacyScope scopeId="analysis:daily" setting="hideAiAnalysis">
       <Card
         title={
           <span className="analysis-title">
@@ -179,7 +179,7 @@ function DailyAnalysisCard(): React.ReactElement {
         subtitle={t('结合资产、储蓄结构、理财涨跌与今日收支')}
         actions={
           <>
-            <AmountEye label={t('AI 今日分析')} />
+            <PrivacyEye label={t('AI 今日分析')} />
             <Button size="sm" variant="soft" loading={busy} onClick={() => void generate()}>
               {latest ? t('重新分析') : t('生成分析')}
             </Button>
@@ -197,7 +197,7 @@ function DailyAnalysisCard(): React.ReactElement {
               </span>
               <span>{formatDateTime(latest.createdAt)}</span>
             </div>
-            <PrivateRegion className="analysis-text" text={latest.text} />
+            <PrivateRegion className="analysis-text" hiddenText={t('AI 内容已隐藏')}>{latest.text}</PrivateRegion>
           </>
         ) : (
           <div className="analysis-empty">
@@ -222,23 +222,27 @@ function DailyAnalysisCard(): React.ReactElement {
           {t('· 资产变化数值由本地计算')}
         </p>
       </Card>
-    </AmountScope>
+    </PrivacyScope>
   )
 }
 
-function TodayTransactions(): React.ReactElement {
+function TransactionHistory(): React.ReactElement {
   const state = useApp((store) => store.state)
   const setState = useApp((store) => store.setState)
   const showToast = useApp((store) => store.showToast)
   const openModal = useApp((store) => store.openModal)
+  const [from, setFrom] = useState(todayKey)
+  const [to, setTo] = useState(todayKey)
 
   if (!state) return <div />
-  const today = new Date()
-  const dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  const items = state.transactions
-    .filter((transaction) => transaction.date === dateKey)
-    .slice()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const validRange = Boolean(from && to && from <= to)
+  const items = validRange
+    ? state.transactions
+        .filter(({ date }) => date >= from && date <= to)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+    : []
+  const totals = { expense: 0, income: 0 }
+  for (const item of items) totals[item.type] += item.amountCNY
   const code = state.derived.displayCurrency
   const custom = state.settings.customCurrency
 
@@ -253,22 +257,22 @@ function TodayTransactions(): React.ReactElement {
   }
 
   return (
-    <AmountScope>
+    <PrivacyScope scopeId="transactions:total">
       <Card
-        title={t('今日记录')}
-        subtitle={
+        title={t('收支记录')}
+        subtitle={validRange ? (
           <PrivateValue>
-            {({ money: fmMoney, percent: fmPercent }) =>
+            {({ money }) =>
               t('支出 {0} · 收入 {1}', {
-                '0': fmMoney(state.derived.today.expenseDisplay, code, custom),
-                '1': fmMoney(state.derived.today.incomeDisplay, code, custom)
+                '0': money(cnyToDisplay(totals.expense, state.settings), code, custom),
+                '1': money(cnyToDisplay(totals.income, state.settings), code, custom)
               })
             }
           </PrivateValue>
-        }
+        ) : undefined}
         actions={
           <>
-            <AmountEye label={t('今日收支合计')} />
+            <PrivacyEye label={t('收支合计')} />
             <Button
               size="sm"
               variant="secondary"
@@ -282,20 +286,38 @@ function TodayTransactions(): React.ReactElement {
         flush
         className="today-tx-card"
       >
-        {items.length === 0 ? (
+        <div className="transaction-date-range">
+          <Field label={t('开始日期')}>
+            <TextInput type="date" value={from} onChange={setFrom} />
+          </Field>
+          <Field label={t('结束日期')}>
+            <TextInput type="date" value={to} onChange={setTo} />
+          </Field>
+          <Button size="sm" variant="secondary" onClick={() => {
+            const today = todayKey()
+            setFrom(today)
+            setTo(today)
+          }}>
+            {t('今天')}
+          </Button>
+        </div>
+        {!validRange ? (
+          <EmptyState title={from && to ? t('开始日期不能晚于结束日期') : t('请选择起止日期')} />
+        ) : items.length === 0 ? (
           <EmptyState
-            title={t('今天还没有记录')}
+            title={t('此日期范围内没有收支记录')}
             description={t('花销、工资、理财收益都可以记一笔。')}
           />
         ) : (
           <ul className="tx-list">
             {items.map((transaction) => (
-              <AmountScope key={transaction.id}>
+              <PrivacyScope key={transaction.id} scopeId={`transaction:${transaction.id}`}>
                 <li>
                   <span className={`tx-dot ${transaction.type}`} />
                   <div className="tx-main">
                     <strong>{categoryLabel(transaction.category)}</strong>
                     <span>
+                      {formatDateCn(transaction.date)} ·{' '}
                       {transaction.accountId
                         ? `${transaction.accountName || t('关联账户')} · `
                         : t('仅记账 · ')}
@@ -303,7 +325,7 @@ function TodayTransactions(): React.ReactElement {
                     </span>
                   </div>
                   <span className={`tx-amount ${transaction.type}`}>
-                    <AmountEye label={categoryLabel(transaction.category)} />
+                    <PrivacyEye label={categoryLabel(transaction.category)} />
                     {
                       <PrivateValue>
                         {({ money: fmMoney, percent: fmPercent }) =>
@@ -336,12 +358,12 @@ function TodayTransactions(): React.ReactElement {
                     <Trash2 size={14} />
                   </IconButton>
                 </li>
-              </AmountScope>
+              </PrivacyScope>
             ))}
           </ul>
         )}
       </Card>
-    </AmountScope>
+    </PrivacyScope>
   )
 }
 
@@ -350,7 +372,7 @@ export function OverviewTab(): React.ReactElement {
     <div className="overview-layout">
       <div className="overview-left">
         <AssetTable />
-        <TodayTransactions />
+        <TransactionHistory />
       </div>
       <div className="overview-right">
         <SummaryCards />

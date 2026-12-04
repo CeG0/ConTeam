@@ -20,6 +20,7 @@ import { migratePersistedData } from './migrations'
 import { normalizeMemories, normalizeMemorySettings } from '../shared/memory'
 import { normalizeDiet } from '../shared/diet'
 import { normalizeLanguage, setLanguage } from '../shared/i18n'
+import { PRIVACY_SETTINGS } from '../shared/types'
 
 function mergeSettings(
   base: Settings,
@@ -64,7 +65,7 @@ function mergeSettings(
   if (!['sm', 'md', 'lg'].includes(merged.pet.size)) merged.pet.size = 'md'
   if (!['auto', 'economy', 'plan'].includes(merged.pet.mode))
     merged.pet.mode = 'auto'
-  if (!['economy', 'plan'].includes(merged.pet.activeMode))
+  if (!['economy', 'plan', 'diet'].includes(merged.pet.activeMode))
     merged.pet.activeMode = 'economy'
   if (
     merged.customCurrency &&
@@ -81,7 +82,11 @@ function mergeSettings(
     10,
     Math.max(1, Math.round(Number(merged.reminders.maxPerTaskPerDay) || 2))
   )
-  merged.privacy.hideAmounts = Boolean(merged.privacy.hideAmounts)
+  // Keep existing AI content hidden when upgrading a profile that used the old global switch.
+  const legacyHideAmounts = Boolean(raw.privacy?.hideAmounts)
+  merged.privacy.hideAiChat = raw.privacy?.hideAiChat ?? legacyHideAmounts
+  merged.privacy.hideAiAnalysis = raw.privacy?.hideAiAnalysis ?? legacyHideAmounts
+  for (const key of PRIVACY_SETTINGS) merged.privacy[key] = Boolean(merged.privacy[key])
   for (const key of [
     'notes',
     'transactions',

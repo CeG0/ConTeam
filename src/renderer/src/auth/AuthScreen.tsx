@@ -1,5 +1,6 @@
 import { localizeGeneratedText } from '@shared/i18n'
 import { t } from "@shared/i18n"
+import { APP_VERSION } from '@shared/version'
 import React, { useEffect, useState } from 'react'
 import {
   ArrowLeft,
@@ -211,7 +212,7 @@ export function AuthScreen({ hasAccount }: { hasAccount: boolean }): React.React
         </div>
         <div className="auth-hero">
           <div>
-            <p className="auth-kicker">Consultant Team · V1.4.2</p>
+            <p className="auth-kicker">Consultant Team · V{APP_VERSION}</p>
             <h1>
               {t("经济与计划，")}<br />
               {t("一个桌面伙伴就够了。")}</h1>

@@ -9,7 +9,7 @@ import { cnyToDisplay, formatCurrency } from '@shared/money'
 import { addDays, localDateKey } from '@shared/plans'
 import { categoryLabel, transactionCategories } from '@shared/categories'
 import { Button, Card, EmptyState, Field, SelectInput, Segmented } from '../components/ui'
-import { AmountScope, AmountEye, PrivateRegion, PrivateValue } from '../components/AmountPrivacy'
+import { PrivacyScope, PrivacyEye, PrivateRegion, PrivateValue } from '../components/Privacy'
 import { EChart } from '../components/EChart'
 
 export type ChartMode = 'line' | 'points' | 'bar' | 'pie'
@@ -207,7 +207,7 @@ export default function ChartsTab(): React.ReactElement {
       ) : (
         <>
           <div className="chart-grid">
-            <AmountScope>
+            <PrivacyScope scopeId="charts:total">
               <Card
                 title={t('总资产趋势')}
                 subtitle={t('按 {0} 显示', { '0': code })}
@@ -218,7 +218,7 @@ export default function ChartsTab(): React.ReactElement {
                       value={totalMode}
                       onChange={setTotalMode}
                     />
-                    <AmountEye label={t('总资产趋势')} />
+                    <PrivacyEye label={t('总资产趋势')} />
                   </>
                 }
               >
@@ -230,8 +230,8 @@ export default function ChartsTab(): React.ReactElement {
                   />
                 </PrivateRegion>
               </Card>
-            </AmountScope>
-            <AmountScope>
+            </PrivacyScope>
+            <PrivacyScope scopeId="charts:allocation">
               <Card
                 title={t('分类资产')}
                 subtitle={
@@ -247,7 +247,7 @@ export default function ChartsTab(): React.ReactElement {
                       onChange={setAssetMode}
                       pie
                     />
-                    <AmountEye label={t('分类资产')} />
+                    <PrivacyEye label={t('分类资产')} />
                   </>
                 }
               >
@@ -272,9 +272,9 @@ export default function ChartsTab(): React.ReactElement {
                   )}
                 </PrivateRegion>
               </Card>
-            </AmountScope>
+            </PrivacyScope>
           </div>
-          <AmountScope>
+          <PrivacyScope scopeId="charts:change">
             <Card
               title={t('每日资产变化')}
               subtitle={t('较上一个快照的变化；缺失基准不补零。')}
@@ -285,7 +285,7 @@ export default function ChartsTab(): React.ReactElement {
                     value={changeMode}
                     onChange={setChangeMode}
                   />
-                  <AmountEye label={t('每日资产变化')} />
+                  <PrivacyEye label={t('每日资产变化')} />
                 </>
               }
             >
@@ -296,7 +296,7 @@ export default function ChartsTab(): React.ReactElement {
                 />
               </PrivateRegion>
             </Card>
-          </AmountScope>
+          </PrivacyScope>
           <Card title={t('快照明细')} flush>
             <div className="table-wrap">
               <table className="asset-table snapshot-table">
@@ -312,11 +312,11 @@ export default function ChartsTab(): React.ReactElement {
                 </thead>
                 <tbody>
                   {[...snapshots].reverse().map((s) => (
-                    <AmountScope key={s.date}>
+                    <PrivacyScope key={s.date} scopeId={`charts:snapshot:${s.date}`}>
                       <tr>
                         <td>
                           {s.date}
-                          <AmountEye label={t('{0} 快照', { '0': s.date })} />
+                          <PrivacyEye label={t('{0} 快照', { '0': s.date })} />
                         </td>
                         {[
                           s.totalCNY,
@@ -341,7 +341,7 @@ export default function ChartsTab(): React.ReactElement {
                           </td>
                         ))}
                       </tr>
-                    </AmountScope>
+                    </PrivacyScope>
                   ))}
                 </tbody>
               </table>
@@ -349,7 +349,7 @@ export default function ChartsTab(): React.ReactElement {
           </Card>
         </>
       )}
-      <AmountScope>
+      <PrivacyScope scopeId="charts:transactions">
         <Card
           title={t('收支分类统计')}
           subtitle={t('按记录时的人民币金额汇总，再换算为当前币种；自定义类别单独统计。')}
@@ -372,7 +372,7 @@ export default function ChartsTab(): React.ReactElement {
                   <option value="pie">{t('饼图')}</option>
                 </SelectInput>
               </Field>
-              <AmountEye label={t('收支分类统计')} />
+              <PrivacyEye label={t('收支分类统计')} />
             </>
           }
         >
@@ -421,8 +421,8 @@ export default function ChartsTab(): React.ReactElement {
             </>
           )}
         </Card>
-      </AmountScope>
-      <AmountScope>
+      </PrivacyScope>
+      <PrivacyScope scopeId="analysis:changes" setting="hideAiAnalysis">
         <Card
           title={
             <span className="analysis-title">
@@ -433,7 +433,7 @@ export default function ChartsTab(): React.ReactElement {
           subtitle={t('结合近期快照，区分行情波动、资产变更与汇率影响')}
           actions={
             <>
-              <AmountEye label={t('AI 波动分析')} />
+              <PrivacyEye label={t('AI 波动分析')} />
               <Button size="sm" variant="soft" loading={busy} onClick={() => void generate()}>
                 {latest ? t('重新分析') : t('生成分析')}
               </Button>
@@ -450,7 +450,7 @@ export default function ChartsTab(): React.ReactElement {
                 </span>
                 <span>{formatDateTime(latest.createdAt)}</span>
               </div>
-              <PrivateRegion className="analysis-text" text={latest.text} />
+              <PrivateRegion className="analysis-text" hiddenText={t('AI 内容已隐藏')}>{latest.text}</PrivateRegion>
             </>
           ) : (
             <p className="muted">
@@ -460,7 +460,7 @@ export default function ChartsTab(): React.ReactElement {
             </p>
           )}
         </Card>
-      </AmountScope>
+      </PrivacyScope>
     </div>
   )
 }

@@ -1,10 +1,12 @@
 import { create } from 'zustand'
 import { setLanguage } from '@shared/i18n'
+import { PRIVACY_SETTINGS } from '@shared/types'
 import type {
   Asset,
   AuthStatus,
   ConKind,
   Plan,
+  PrivacySetting,
   PublicState
 } from '@shared/types'
 
@@ -46,8 +48,10 @@ interface AppStore {
   streaming: { requestId: string; text: string; con: ConKind } | null
   detailsText: string | null
   detailsBusy: boolean
+  privacyOverrides: Partial<Record<PrivacySetting, ReadonlySet<string>>>
   setAuth: (auth: AuthStatus | null) => void
   setState: (state: PublicState | null) => void
+  togglePrivacyOverride: (setting: PrivacySetting, scopeId: string) => void
   setReady: (ready: boolean) => void
   setView: (view: ConKind) => void
   setEconomyTab: (tab: EconomyTab) => void
@@ -78,11 +82,30 @@ export const useApp = create<AppStore>((set) => ({
   streaming: null,
   detailsText: null,
   detailsBusy: false,
-  setAuth: (auth) => set({ auth }),
+  privacyOverrides: {},
+  setAuth: (auth) => set(auth?.loggedIn && !auth.locked ? { auth } : { auth, privacyOverrides: {} }),
   setState: (state) => {
     if (state) setLanguage(state.settings.language)
-    set({ state })
+    set((previous) => {
+      if (!state || previous.state?.username !== state.username) {
+        return { state, privacyOverrides: {} }
+      }
+      const privacyOverrides = { ...previous.privacyOverrides }
+      for (const key of PRIVACY_SETTINGS) {
+        if (previous.state.settings.privacy[key] !== state.settings.privacy[key]) {
+          delete privacyOverrides[key]
+        }
+      }
+      return { state, privacyOverrides }
+    })
   },
+  togglePrivacyOverride: (setting, scopeId) =>
+    set(({ privacyOverrides }) => {
+      const overrides = new Set(privacyOverrides[setting])
+      if (overrides.has(scopeId)) overrides.delete(scopeId)
+      else overrides.add(scopeId)
+      return { privacyOverrides: { ...privacyOverrides, [setting]: overrides } }
+    }),
   setReady: (ready) => set({ ready }),
   setView: (view) => set({ view }),
   setEconomyTab: (tab) => set({ economyTab: tab }),

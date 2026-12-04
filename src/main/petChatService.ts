@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AiService } from './ai'
-import type { AppState, ConKind } from '../shared/types'
+import type { AppState } from '../shared/types'
 import type { AiPreviewResult, BasicResult } from '../shared/api'
 import type { AiMessage, PromptContext } from '../shared/prompts'
 import { buildChatSystemMessage } from '../shared/prompts'
 import { chatContextKey } from '../shared/memory'
-import { petName, PET_MESSAGE_LIMIT, PET_REPLY_LIMIT, PET_HISTORY_LIMIT } from '../shared/petChat'
+import { associatedPetCon, petName, PET_MESSAGE_LIMIT, PET_REPLY_LIMIT, PET_HISTORY_LIMIT } from '../shared/petChat'
 import { t } from '../shared/i18n'
 
 interface Deps {
@@ -27,14 +27,8 @@ export class PetChatService {
   private active: { id: string; key: string; controller: AbortController } | null = null
   constructor(private readonly deps: Deps) {}
 
-  private con(state: AppState): ConKind {
-    return (state.settings.pet.mode === 'auto'
-      ? state.settings.pet.activeMode
-      : state.settings.pet.mode) === 'plan'
-      ? 'plans'
-      : 'economy'
-  }
   private key(state = this.deps.getState()): string {
+    const con = associatedPetCon(state.settings.pet)
     return createHash('sha256')
       .update(
         JSON.stringify({
@@ -42,10 +36,10 @@ export class PetChatService {
             name: petName(state.settings.pet),
             prompt: state.settings.pet.systemPrompt,
             share: state.settings.pet.shareContext,
-            con: state.settings.pet.shareContext ? this.con(state) : null
+            con: state.settings.pet.shareContext ? con : null
           },
           permissions: state.settings.pet.shareContext
-            ? chatContextKey(state, this.con(state))
+            ? chatContextKey(state, con)
             : null,
           history: state.settings.ai.dataScope.history,
           consent: state.settings.ai.consentAt,
@@ -70,7 +64,7 @@ export class PetChatService {
         t('关心用户的日常、目标和心情，适度鼓励；默认使用短段落，避免冗长说教。')
     ]
     if (state.settings.pet.shareContext)
-      system.push(buildChatSystemMessage(this.deps.context(), this.con(state)).content)
+      system.push(buildChatSystemMessage(this.deps.context(), associatedPetCon(state.settings.pet)).content)
     const history = state.settings.ai.dataScope.history
       ? state.petChat.filter((m) => m.contextKey === this.key(state)).slice(-12)
       : []

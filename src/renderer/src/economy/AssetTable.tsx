@@ -1,4 +1,4 @@
-import { AmountScope, AmountEye, PrivateValue, PrivateRegion } from '../components/AmountPrivacy'
+import { PrivacyScope, PrivacyEye, PrivateValue } from '../components/Privacy'
 import { categoryLabel, savingsTypeLabel } from '@shared/categories'
 import { t } from '@shared/i18n'
 import React from 'react'
@@ -87,7 +87,7 @@ export function AssetTable(): React.ReactElement {
   }
 
   return (
-    <AmountScope>
+    <PrivacyScope scopeId="assets:total">
       <Card
         title={t('资产概况')}
         subtitle={
@@ -104,7 +104,7 @@ export function AssetTable(): React.ReactElement {
         flush
         actions={
           <div className="asset-actions">
-            <AmountEye label={t('资产合计')} />
+            <PrivacyEye label={t('资产合计')} />
             <SelectInput
               value={state.settings.displayCurrency}
               onChange={(value) => void changeCurrency(value)}
@@ -156,14 +156,14 @@ export function AssetTable(): React.ReactElement {
                   const asset = view.asset
                   const changePct = view.changePct
                   return (
-                    <AmountScope key={asset.id}>
+                    <PrivacyScope key={asset.id} scopeId={`assets:row:${asset.id}`}>
                       <tr>
                         <td>
                           <div className="asset-name">{asset.name}</div>
                         </td>
                         <td className="align-right">
                           <div className="asset-amount">
-                            <AmountEye label={asset.name} />
+                            <PrivacyEye label={asset.name} />
                             {
                               <PrivateValue>
                                 {({ money: fmMoney, percent: fmPercent }) =>
@@ -246,7 +246,7 @@ export function AssetTable(): React.ReactElement {
                           </div>
                         </td>
                       </tr>
-                    </AmountScope>
+                    </PrivacyScope>
                   )
                 })}
               </tbody>
@@ -254,7 +254,7 @@ export function AssetTable(): React.ReactElement {
                 <tr>
                   <td>
                     {t('总计')}
-                    <AmountEye label={t('资产合计')} />
+                    <PrivacyEye label={t('资产合计')} />
                   </td>
                   <td className="align-right">
                     {
@@ -272,6 +272,6 @@ export function AssetTable(): React.ReactElement {
           </div>
         )}
       </Card>
-    </AmountScope>
+    </PrivacyScope>
   )
 }

@@ -1,4 +1,5 @@
 import { petName, petSettingText } from '@shared/petChat'
+import { APP_VERSION } from '@shared/version'
 import type { AiPreviewResult } from '@shared/api'
 import { t } from "@shared/i18n"
 import { CON_KINDS, CON_LABELS } from '@shared/memory'
@@ -73,14 +74,6 @@ export function SettingsModal({
   const showToast = useApp((store) => store.showToast)
   const setAuth = useApp((store) => store.setAuth)
   const [tab, setTab] = useState<SettingsTab>(initialTab || 'ai')
-  const [version, setVersion] = useState('')
-
-  useEffect(() => {
-    void api.app
-      .version()
-      .then(setVersion)
-      .catch(() => undefined)
-  }, [])
 
   if (!state) return <div />
 
@@ -167,7 +160,7 @@ export function SettingsModal({
               onClose={onClose}
             />
           ) : null}
-          {tab === 'about' ? <AboutTab version={version} /> : null}
+          {tab === 'about' ? <AboutTab /> : null}
         </div>
       </div>
     </Modal>
@@ -815,25 +808,25 @@ function PrivacyTab({
   return (
     <div className="settings-section">
       <div className="settings-block">
-        <h3>{t("金额隐私")}</h3>
-        <div className="settings-row">
-          <div>
-            <strong>{t("隐藏金额")}</strong>
-            <p>
-              {t("卡片、资产表、图表、AI 文本和桌宠气泡中的金额会被遮挡；不影响编辑与计算。")}</p>
+        <h3>{t('界面隐私')}</h3>
+        {([
+          ['hideAmounts', t('隐藏金额')],
+          ['hidePlans', t('隐藏计划列表内容')],
+          ['hideAiChat', t('隐藏 AI 对话内容')],
+          ['hideAiAnalysis', t('隐藏 AI 分析内容')]
+        ] as const).map(([key, label]) => (
+          <div className="settings-row" key={key}>
+            <strong>{label}</strong>
+            <Toggle
+              checked={state.settings.privacy[key]}
+              ariaLabel={label}
+              onChange={(value) => void patch({ privacy: { [key]: value } })}
+            />
           </div>
-          <Toggle
-            checked={state.settings.privacy.hideAmounts}
-            onChange={(value) =>
-              void patch(
-                { privacy: { hideAmounts: value } },
-                value ? t("金额已隐藏") : t("金额已显示")
-              )
-            }
-          />
-        </div>
+        ))}
         <p className="muted">
-          {t("快捷键 Ctrl+Shift+H；应用锁（Ctrl+L）会直接卸载主界面，保护更强。")}</p>
+          {t('Ctrl+Shift+H 切换金额显隐。小眼睛的状态会在切换 Con 时保留，锁定应用后恢复设置中的隐私选项。')}
+        </p>
       </div>
 
       <MemorySettings />
@@ -915,7 +908,7 @@ function PrivacyTab({
                 ))}
               </ul>
             ) : null}
-            <pre>{preview.systemPrompt}</pre>
+            <pre>{state.settings.privacy.hideAiChat ? t('AI 内容已隐藏') : preview.systemPrompt}</pre>
           </div>
         ) : null}
       </div>
@@ -1211,7 +1204,7 @@ function PetTab({
         <div className="settings-row"><div><strong>{t('向桌宠提供当前 Con 数据')}</strong><p>{t('默认关闭。开启后仅提供当前经济或计划模式已授权的数据，仍遵守隐私与数据设置。')}</p></div><Toggle ariaLabel={t('向桌宠提供当前 Con 数据')} checked={pet.shareContext} onChange={(value) => void update({ shareContext: value })} /></div>
         <p className="form-tip">{t('桌宠使用已配置的 AI 接口，发送前需确认 AI 数据范围。对话记录与三个 Con 分开，聊天历史开关仍然生效。')}</p>
         <Button variant="secondary" onClick={() => void showPreview()}>{t('预览桌宠发送内容')}</Button>
-        {preview ? <div className="ai-preview"><p>{t('仅预览已保存的设定；未保存的草稿不会发送。')}</p><p>{t('附带历史消息：{0} 条', { '0': preview.historyCount })}</p>{preview.warnings.map((warning) => <p key={warning}>{warning}</p>)}<pre>{preview.systemPrompt}</pre><Button variant="ghost" onClick={() => setPreview(null)}>{t('关闭预览')}</Button></div> : null}
+        {preview ? <div className="ai-preview"><p>{t('仅预览已保存的设定；未保存的草稿不会发送。')}</p><p>{t('附带历史消息：{0} 条', { '0': preview.historyCount })}</p>{preview.warnings.map((warning) => <p key={warning}>{warning}</p>)}<pre>{state.settings.privacy.hideAiChat ? t('AI 内容已隐藏') : preview.systemPrompt}</pre><Button variant="ghost" onClick={() => setPreview(null)}>{t('关闭预览')}</Button></div> : null}
       </div>
       <div className="settings-block">
         <h3>{t("显示与行为")}</h3>
@@ -1642,14 +1635,14 @@ function DataTab({
   )
 }
 
-function AboutTab({ version }: { version: string }): React.ReactElement {
+function AboutTab(): React.ReactElement {
   return (
     <div className="settings-section">
       <div className="about-hero">
         <span className="brand-mark">C</span>
         <div>
           <h3>ConTeam · Consultant Team</h3>
-          <p>{t("版本")}{version || '1.4.2'} {t("· 本地经济、计划与饮食桌面助手")}</p>
+          <p>{t("版本")}{APP_VERSION} {t("· 本地经济、计划与饮食桌面助手")}</p>
         </div>
       </div>
       <div className="settings-block">

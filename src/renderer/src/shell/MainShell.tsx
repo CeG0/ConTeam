@@ -1,4 +1,6 @@
 import { t } from "@shared/i18n"
+import { petName } from '@shared/petChat'
+import { APP_VERSION } from '@shared/version'
 import React, { useEffect, useState } from 'react'
 import {
   Bell,
@@ -17,7 +19,7 @@ import {
 import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 import { todayLongCn } from '../lib/format'
-import { Mascot } from '../components/Mascot'
+import { PetAvatar } from '../components/Mascot'
 import { EconomyPage } from '../economy/EconomyPage'
 import { PlansPage } from '../plans/PlansPage'
 import { DietPage } from '../diet/DietPage'
@@ -35,19 +37,25 @@ export function MainShell(): React.ReactElement {
   const setState = useApp((store) => store.setState)
   const [busy, setBusy] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [petImage, setPetImage] = useState<{ path: string; url?: string }>()
+  const customImage = state?.settings.pet.builtinId === 'custom' ? state.settings.pet.customImage : undefined
 
-  if (!state) return <div />
-
-  const petEnabled = state.settings.pet.enabled
-  const theme = state.settings.theme
-  const hideAmounts = state.settings.privacy?.hideAmounts ?? false
-  const unread = state.notifications.filter((item) => !item.read).length
+  useEffect(() => {
+    if (!customImage) return
+    let current = true
+    void api.pet.runtime().then((runtime) => {
+      if (current) setPetImage({ path: customImage, url: runtime.customImageUrl })
+    }).catch(() => undefined)
+    return () => { current = false }
+  }, [customImage])
 
   useEffect(() => {
     void api.pet
-      .update({ activeMode: view === 'plans' ? 'plan' : 'economy' })
+      .update({ activeMode: view === 'plans' ? 'plan' : view })
       .catch(() => undefined)
   }, [view])
+
+  const hideAmounts = state?.settings.privacy.hideAmounts ?? false
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -68,6 +76,14 @@ export function MainShell(): React.ReactElement {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  if (!state) return <div />
+
+  const pet = state.settings.pet
+  const petEnabled = pet.enabled
+  const name = petName(pet)
+  const theme = state.settings.theme
+  const unread = state.notifications.filter((item) => !item.read).length
 
   const toggleHideAmounts = async (): Promise<void> => {
     try {
@@ -142,7 +158,7 @@ export function MainShell(): React.ReactElement {
           <span className="brand-mark">C</span>
           <div>
             <strong>ConTeam</strong>
-            <span>V1.4.2</span>
+            <span>V{APP_VERSION}</span>
           </div>
         </div>
 
@@ -174,15 +190,13 @@ export function MainShell(): React.ReactElement {
         </nav>
 
         <div className="sidebar-pet-card">
-          <Mascot
-            variant={
-              state.settings.pet.builtinId === 'custom'
-                ? 'blue'
-                : state.settings.pet.builtinId
-            }
+          <PetAvatar
+            variant={pet.builtinId}
+            name={name}
+            imageUrl={petImage?.path === customImage ? petImage?.url : undefined}
           />
           <div>
-            <strong>{t("桌面小助手")}</strong>
+            <strong>{name}</strong>
             <p>{petEnabled ? t("正在陪你工作") : t("桌宠已隐藏")}</p>
           </div>
           <button type="button" onClick={() => void togglePet()}>
