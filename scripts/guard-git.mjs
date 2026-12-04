@@ -48,60 +48,102 @@ try {
 const onProtected = branch === 'main' || branch === 'develop'
 // 兼容 `git -c k=v push` / `git -C dir push`
 const GIT_PREFIX = String.raw`(?:^|[;&|()\s])git\s+(?:(?:-c|-C)\s+\S+\s+)*`
-const isPush = new RegExp(GIT_PREFIX + String.raw`push(?=\s|$)`).test(command)
-const isCommit = new RegExp(GIT_PREFIX + String.raw`commit(?=\s|$)`).test(command)
-const isBranch = new RegExp(GIT_PREFIX + String.raw`branch(?=\s|$)`).test(command)
-if (!isPush && !isCommit && !isBranch) process.exit(0)
+const FORCE_FLAGS = new Set(['--force', '--force-with-lease', '--force-if-includes', '-f'])
+const DELETE_FLAGS = new Set(['-D', '-d', '--delete'])
 
-const hasForce = /(^|\s)(?:--force(?:-with-lease|-if-includes)?|-f)(?=\s|$)/.test(command)
-const hasMirror = /(^|\s)--mirror(?=\s|$)/.test(command)
-const hasAll = /(^|\s)--all(?=\s|$)/.test(command)
-const hasNoVerify =
-  /(^|\s)--no-verify(?=\s|$)/.test(command) || (isCommit && /(^|\s)-n(?=\s|$)/.test(command))
-const huskyOff = /(^|\s)HUSKY=0(?=\s|$)/.test(command)
-const PROTECTED_REF = /(^|[\s:='"])(?:refs\/heads\/)?(?:main|develop)(?=$|[\s:='"])/
-
-if ((isPush || isCommit) && hasNoVerify) {
-  deny('仓库规则禁止 --no-verify。请修正问题后正常提交；CI 也会校验。')
-}
-if ((isPush || isCommit) && huskyOff) {
-  deny('仓库规则禁止使用 HUSKY=0 绕过本地钩子。')
-}
-if (isPush && (hasForce || hasMirror || hasAll)) {
-  deny('仓库规则禁止强推（--force / --force-with-lease / -f）、--mirror 与 --all。请使用普通 push 并走 PR。')
+/** 粗略的 shell 分词：支持单/双引号，其余按空白切分。 */
+function tokenize(text) {
+  const tokens = []
+  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g
+  let match
+  while ((match = re.exec(text))) {
+    if (match[1] !== undefined) tokens.push(match[1].replace(/\\(.)/g, '$1'))
+    else if (match[2] !== undefined) tokens.push(match[2])
+    else tokens.push(match[3])
+  }
+  return tokens
 }
 
-if (isPush) {
-  const match = command.match(new RegExp(GIT_PREFIX + String.raw`push(?=\s|$)`))
-  const after = match ? command.slice(match.index + match[0].length) : ''
+/** 判断一个 refspec / 分支名是否指向受保护的 main 或 develop。 */
+function isProtectedRef(token) {
+  const strip = (name) => name.replace(/^refs\/heads\//, '')
+  if (strip(token) === 'main' || strip(token) === 'develop') return true
+  if (!token.includes(':')) return false
+  const [source, target] = token.split(':')
+  const sourceName = strip(source)
+  const targetName = strip(target ?? '')
+  return sourceName === 'main' || sourceName === 'develop' || targetName === 'main' || targetName === 'develop'
+}
 
-  if (PROTECTED_REF.test(after)) {
-    deny('禁止直接 push 到 main/develop（包括 --delete 与 refspec）。请在 <type>/<slug> 分支推送并开 PR。')
+/** 在受保护分支上判断显式推送目标是否是安全的其他分支。 */
+function isSafePushTarget(token) {
+  if (token.startsWith('-')) return false
+  const target = token.includes(':') ? token.split(':').pop() : token
+  if (!target) return false
+  const name = target.replace(/^refs\/heads\//, '')
+  if (name === 'main' || name === 'develop' || name === 'HEAD') return false
+  return /^[A-Za-z0-9._/-]+$/.test(name)
+}
+
+/** 返回该子命令之后的参数文本；不是该子命令时返回 null。 */
+function gitSub(segment, name) {
+  const match = segment.match(new RegExp(GIT_PREFIX + name + String.raw`(?=\s|$)`))
+  if (!match) return null
+  return segment.slice(match.index + match[0].length)
+}
+
+let sawGit = false
+// 按 shell 分隔符切段，避免把后续命令里的 main / --force 误算到当前命令
+for (const segment of command.split(/\r?\n|;|&&|\|\|/)) {
+  const pushArgs = gitSub(segment, 'push')
+  const commitArgs = gitSub(segment, 'commit')
+  const branchArgs = gitSub(segment, 'branch')
+  if (pushArgs === null && commitArgs === null && branchArgs === null) continue
+  sawGit = true
+  const segmentTokens = tokenize(segment)
+
+  if (pushArgs !== null) {
+    const args = tokenize(pushArgs)
+    if (args.includes('--no-verify')) {
+      deny('仓库规则禁止 --no-verify。请修正问题后正常提交；CI 也会校验。')
+    }
+    if (segmentTokens.includes('HUSKY=0')) {
+      deny('仓库规则禁止使用 HUSKY=0 绕过本地钩子。')
+    }
+    if (args.some((token) => FORCE_FLAGS.has(token) || token === '--mirror' || token === '--all')) {
+      deny('仓库规则禁止强推（--force / --force-with-lease / -f）、--mirror 与 --all。请使用普通 push 并走 PR。')
+    }
+    if (args.some(isProtectedRef)) {
+      deny('禁止直接 push 到 main/develop（包括 --delete 与 refspec）。请在 <type>/<slug> 分支推送并开 PR。')
+    }
+    if (onProtected) {
+      const positional = args.filter((token) => !token.startsWith('-'))
+      const refspecs = positional.slice(1) // 第一个非选项参数是 remote
+      if (!refspecs.some(isSafePushTarget)) {
+        deny(`当前在受保护分支 ${branch}，禁止直接 push。请先创建 <type>/<slug> 分支再推送。`)
+      }
+    }
   }
 
-  if (onProtected) {
-    const tokens = after
-      .split(/\s+/)
-      .filter(Boolean)
-      .filter((token) => !token.startsWith('-'))
-    const refspecs = tokens.slice(1) // 第一个非选项参数是 remote
-    const hasSafeRefspec = refspecs.some((token) => {
-      const target = token.includes(':') ? token.split(':').pop() : token
-      if (!target) return false
-      const name = target.replace(/^refs\/heads\//, '')
-      if (name === 'main' || name === 'develop' || name === 'HEAD') return false
-      return /^[A-Za-z0-9._/-]+$/.test(name)
-    })
-    if (!hasSafeRefspec) {
-      deny(`当前在受保护分支 ${branch}，禁止直接 push。请先创建 <type>/<slug> 分支再推送。`)
+  if (commitArgs !== null) {
+    const args = tokenize(commitArgs)
+    if (args.includes('--no-verify') || args.includes('-n')) {
+      deny('仓库规则禁止 --no-verify。请修正问题后正常提交；CI 也会校验。')
+    }
+    if (segmentTokens.includes('HUSKY=0')) {
+      deny('仓库规则禁止使用 HUSKY=0 绕过本地钩子。')
+    }
+    if (onProtected) {
+      deny(`禁止直接在 ${branch} 上提交。请先：git switch -c <type>/<slug> ${branch}`)
+    }
+  }
+
+  if (branchArgs !== null) {
+    const args = tokenize(branchArgs)
+    if (args.some((token) => DELETE_FLAGS.has(token)) && args.some(isProtectedRef)) {
+      deny('禁止删除本地 main/develop 分支。')
     }
   }
 }
 
-if (isCommit && onProtected) {
-  deny(`禁止直接在 ${branch} 上提交。请先：git switch -c <type>/<slug> ${branch}`)
-}
-
-if (isBranch && /(^|\s)(?:-D|-d|--delete)(?=\s|$)/.test(command) && PROTECTED_REF.test(command)) {
-  deny('禁止删除本地 main/develop 分支。')
-}
+if (!sawGit) process.exit(0)
