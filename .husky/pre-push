@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/develop)
+      echo "禁止直接 push 或删除 ${remote_ref#refs/heads/}；请开 PR。"
+      exit 1
+      ;;
+  esac
+done
+
+npm test

@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ci
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund --registry=https://registry.npmjs.org/ --replace-registry-host=always
+        env:
+          HUSKY: '0'
+      - name: i18n check
+        run: npm run i18n:check
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  pr-meta:
+    name: pr-meta
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate source branch and target
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          echo "PR: $HEAD_REF -> $BASE_REF"
+          if [[ "$BASE_REF" == "develop" ]]; then
+            if [[ ! "$HEAD_REF" =~ ^(feat|fix|chore|docs|refactor|test|perf|build|ci|hotfix)/[a-z0-9._-]+$ ]]; then
+              echo "::error::源分支 '$HEAD_REF' 不符合约定；应为 <type>/<slug>，type 取 feat|fix|chore|docs|refactor|test|perf|build|ci|hotfix。"
+              exit 1
+            fi
+          elif [[ "$BASE_REF" == "main" ]]; then
+            if [[ "$HEAD_REF" != "develop" && ! "$HEAD_REF" =~ ^(hotfix|release)/[a-z0-9._-]+$ ]]; then
+              echo "::error::合并到 main 的源分支必须是 develop、hotfix/* 或 release/*。"
+              exit 1
+            fi
+          else
+            echo "::error::PR 目标分支只允许 develop 或 main。"
+            exit 1
+          fi
