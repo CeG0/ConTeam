@@ -9,6 +9,7 @@ import { PetAvatar } from '../components/Mascot'
 const SIZE_PX: Record<string, number> = { sm: 140, md: 190, lg: 250 }
 const IDLE_MOTION_DELAY = 3000
 const CLICK_MOTION_DURATION = 1000
+type RestMotion = { kind: 'idle' | 'click'; play: number }
 
 export function PetApp(): React.ReactElement {
   const [runtime, setRuntime] = useState<PetRuntime | null>(null),
@@ -16,9 +17,10 @@ export function PetApp(): React.ReactElement {
   const [paused, setPaused] = useState(false),
     [dragging, setDragging] = useState(false)
   const [pointerDown, setPointerDown] = useState(false)
-  const [idleReady, setIdleReady] = useState(false)
-  const [playingClick, setPlayingClick] = useState(false)
+  const [restMotion, setRestMotion] = useState<RestMotion>()
   const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clickPlay = useRef(0)
+  const contextRequest = useRef(0)
   const [draft, setDraft] = useState(''),
     [error, setError] = useState(''),
     [submitting, setSubmitting] = useState(false),
@@ -35,7 +37,7 @@ export function PetApp(): React.ReactElement {
     setLanguage(value.language)
     document.documentElement.lang = value.language
     setRuntime(value)
-    setBubble(value.locked || !value.loggedIn ? null : value.bubble)
+    setBubble(value.locked || !value.loggedIn || pointer.current.dragged ? null : value.bubble)
   }
   useEffect(() => {
     let alive = true,
@@ -54,11 +56,12 @@ export function PetApp(): React.ReactElement {
       if (alive) apply(value)
     })
     const offBubble = api.events.onPetBubble((value) => {
-      if (alive && !runtimeRef.current?.locked) setBubble(value.bubble)
+      if (alive && !runtimeRef.current?.locked && !pointer.current.dragged) setBubble(value.bubble)
     })
     return () => {
       alive = false
       clearTimeout(clickTimer.current)
+      contextRequest.current += 1
       request.current += 1
       document.body.classList.remove('pet-window')
       offRuntime()
@@ -75,6 +78,7 @@ export function PetApp(): React.ReactElement {
   }, [bubble, paused])
   useEffect(() => {
     if (runtime?.locked || runtime?.loggedIn === false) {
+      contextRequest.current += 1
       request.current += 1
       sending.current = false
       setSubmitting(false)
@@ -82,6 +86,7 @@ export function PetApp(): React.ReactElement {
       setDraft('')
       setError('')
       pointer.current.active = false
+      pointer.current.dragged = false
       setPointerDown(false)
       setDragging(false)
     }
@@ -91,20 +96,18 @@ export function PetApp(): React.ReactElement {
   }, [bubble?.kind])
 
   const actionImages = runtime?.automaticMotionImages
-  const canAnimate = Boolean(runtime?.loggedIn && !runtime.locked && !runtime.paused && !bubble && !runtime.keywordMotion)
-  const idleImage = canAnimate ? actionImages?.idle : undefined
-  const clickImage = canAnimate ? actionImages?.click : undefined
+  const availableImages = runtime?.loggedIn && !runtime.locked && !runtime.paused && !bubble ? actionImages : undefined
+  const idleImage = availableImages?.idle
+  const clickImage = availableImages?.click
   useEffect(() => {
-    setIdleReady(false)
-    if (!idleImage || pointerDown || dragging || playingClick) return
-    const idleTimer = setTimeout(() => setIdleReady(true), IDLE_MOTION_DELAY)
+    if (!idleImage || pointerDown || dragging || restMotion) return
+    const idleTimer = setTimeout(() => setRestMotion({ kind: 'idle', play: 0 }), IDLE_MOTION_DELAY)
     return () => clearTimeout(idleTimer)
-  }, [idleImage, pointerDown, dragging, playingClick])
+  }, [idleImage, pointerDown, dragging, restMotion])
   useEffect(() => {
-    if (clickImage) return
-    clearTimeout(clickTimer.current)
-    setPlayingClick(false)
-  }, [clickImage])
+    if (!clickImage) clearTimeout(clickTimer.current)
+    if (restMotion && !availableImages?.[restMotion.kind]) setRestMotion(undefined)
+  }, [availableImages, clickImage, restMotion])
 
   if (!runtime || !runtime.loggedIn) return <div className="pet-root" />
   const size = SIZE_PX[runtime.settings.size] || 190,
@@ -119,26 +122,39 @@ export function PetApp(): React.ReactElement {
   const chatHidden = chat && runtime.hideAiChat && !visible.system && !visible.error && !visible.busy
   const text = !chat && runtime.hideAmounts ? ownedText.replace(/\d/g, '•') : ownedText
   const modeLabel = runtime.locked ? t('已锁定') : runtime.mode === 'plan' ? t('计划') : runtime.mode === 'diet' ? t('饮食') : t('经济')
+  const returnToIdle = (): void => {
+    setRestMotion(actionImages?.idle ? { kind: 'idle', play: 0 } : undefined)
+  }
   const quickActions = async (): Promise<void> => {
+    const token = ++contextRequest.current
     try {
       const next = await api.pet.context()
-      if (!runtimeRef.current?.locked) apply(next)
+      if (contextRequest.current !== token || runtimeRef.current?.locked || pointer.current.dragged) return
+      apply(next)
+      if (!next.bubble) returnToIdle()
     } catch (e) {
-      setError(errorText(e))
+      if (contextRequest.current === token) {
+        returnToIdle()
+        setError(errorText(e))
+      }
     }
   }
-  const stopClickMotion = (): void => {
+  const cancelClickDelay = (): void => {
     clearTimeout(clickTimer.current)
     clickTimer.current = undefined
-    setPlayingClick(false)
   }
-  const close = (): void => {
+  const dismissBubble = (): void => {
+    contextRequest.current += 1
     request.current += 1
     sending.current = false
     setSubmitting(false)
     setBubble(null)
+    setPaused(false)
     setError('')
     setConfirmClear(false)
+  }
+  const close = (): void => {
+    dismissBubble()
     void api.pet.clearBubble()
   }
   const act = async (action: PetAction): Promise<void> => {
@@ -209,23 +225,25 @@ export function PetApp(): React.ReactElement {
       event.currentTarget.releasePointerCapture(event.pointerId)
     } catch {}
     if (pointer.current.dragged) {
+      pointer.current.dragged = false
       setDragging(false)
+      returnToIdle()
       void api.pet.dragEnd()
     } else if (!pointer.current.moved && event.type === 'pointerup') {
       if (!clickImage) void quickActions()
       else {
-        setPlayingClick(true)
+        setRestMotion({ kind: 'click', play: ++clickPlay.current })
         clickTimer.current = setTimeout(() => {
-          stopClickMotion()
+          clickTimer.current = undefined
           void quickActions()
         }, Math.max(CLICK_MOTION_DURATION, runtime.clickMotionMs || 0))
       }
-    }
+    } else returnToIdle()
   }
-  const automaticMotion = canAnimate && (
-    dragging ? actionImages?.drag : playingClick ? clickImage : idleReady && !pointerDown ? idleImage : undefined
-  )
-  const motion = runtime.locked ? undefined : runtime.keywordMotion
+  const dragImage = dragging ? availableImages?.drag : undefined
+  const restImage = restMotion ? availableImages?.[restMotion.kind] : undefined
+  const motion = runtime.locked || dragging ? undefined : runtime.keywordMotion
+  const motionKey = motion?.id || (dragImage ? 'drag' : restImage ? `${restMotion?.kind}-${restMotion?.play}` : 'portrait')
   return (
     <div
       className={`pet-root ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''} ${runtime.paused ? 'paused' : ''}`}
@@ -357,7 +375,7 @@ export function PetApp(): React.ReactElement {
           style={{ width: size, height: size }}
           onPointerDown={(e) => {
             if (runtime.locked || e.button !== 0) return
-            stopClickMotion()
+            cancelClickDelay()
             e.currentTarget.setPointerCapture(e.pointerId)
             pointer.current = { x: e.screenX, y: e.screenY, moved: false, dragged: false, active: true }
             setPointerDown(true)
@@ -372,6 +390,7 @@ export function PetApp(): React.ReactElement {
               pointer.current.moved = true
               if (!runtime.settings.lockPosition) {
                 pointer.current.dragged = true
+                dismissBubble()
                 setDragging(true)
                 void api.pet.dragStart()
               }
@@ -383,12 +402,13 @@ export function PetApp(): React.ReactElement {
           onLostPointerCapture={endPointer}
           onContextMenu={(e) => {
             e.preventDefault()
-            stopClickMotion()
+            cancelClickDelay()
             if (runtime.locked) void api.pet.contextMenu()
             else void quickActions()
           }}
           onDoubleClick={() => {
-            stopClickMotion()
+            cancelClickDelay()
+            contextRequest.current += 1
             void api.app.openMain()
           }}
           title={
@@ -398,9 +418,9 @@ export function PetApp(): React.ReactElement {
           }
         >
           <PetAvatar
-            key={motion?.id || (automaticMotion ? dragging ? 'drag' : playingClick ? 'click' : 'idle' : 'portrait')}
+            key={motionKey}
             variant={runtime.settings.builtinId}
-            imageUrl={motion?.imageUrl || automaticMotion || runtime.customImageUrl}
+            imageUrl={motion?.imageUrl || dragImage || restImage || runtime.customImageUrl}
             name={name}
             mood={runtime.locked ? 'sleepy' : 'happy'}
           />

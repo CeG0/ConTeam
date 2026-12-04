@@ -1104,7 +1104,6 @@ function PetTab({
   const state = useApp((store) => store.state)
   const setState = useApp((store) => store.setState)
   const [imageUrl, setImageUrl] = useState<string | undefined>()
-  const [canEnableMotions, setCanEnableMotions] = useState(false)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState(state?.settings.pet.name || ''), [prompt, setPrompt] = useState(state?.settings.pet.systemPrompt || '')
   const [saving, setSaving] = useState(false), [preview, setPreview] = useState<AiPreviewResult | null>(null), [imageFailed, setImageFailed] = useState(false)
@@ -1121,7 +1120,6 @@ function PetTab({
       .then((runtime) => {
         if (active) {
           setImageUrl(runtime.customImageUrl)
-          setCanEnableMotions(runtime.canEnableMotions)
         }
       })
       .catch(() => undefined)
@@ -1206,7 +1204,7 @@ function PetTab({
         </div>
       </div>
 
-      <PetMotionSettings motions={pet.motions} canEnable={canEnableMotions} />
+      <PetMotionSettings motions={pet.motions} />
 
       <div className="settings-block pet-persona-settings">
         <h3>{t('名字与对话设定')}</h3>

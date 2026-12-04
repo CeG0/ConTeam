@@ -31,9 +31,9 @@ win:
         - x64
   icon: build/icon.ico
   executableName: ConTeam
-  artifactName: ConTeam-${version}-portable.${ext}
+  artifactName: ConTeam-${buildVersion}-portable.${ext}
   requestedExecutionLevel: asInvoker
 portable:
-  artifactName: ConTeam-${version}-portable.exe
+  artifactName: ConTeam-${buildVersion}-portable.exe
   requestExecutionLevel: user
   unpackDirName: ConTeam

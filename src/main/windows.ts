@@ -1,4 +1,4 @@
-import { BrowserWindow, app } from 'electron'
+import { BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { resourcePath } from './paths'
 import type { NavigatePayload } from '../shared/types'
@@ -96,8 +96,4 @@ export function sendToAll(channel: string, payload?: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(channel, payload)
   }
-}
-
-export function appVersion(): string {
-  return app.getVersion()
 }

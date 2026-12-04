@@ -1,8 +1,8 @@
-# ConTeam · Consultant Team V1.4.6
+# ConTeam · Consultant Team V1.4.6.1
 
 ConTeam 是一款面向 Windows 的本地桌面应用，把「经济Con」「计划Con」与「饮食Con」放在同一个界面里，并常驻一个可自定义的桌宠负责记账与计划提醒。数据默认只保存在本机，AI 功能由用户自行配置 OpenAI 兼容接口。
 
-当前版本：**1.4.6**（通过对话操作计划、桌宠动作、锁屏形象同步与计划标题隐私）
+当前版本：**1.4.6.1**（动图形象支持开启动作、动作直接切换、拖拽收起桌宠气泡）
 
 ---
 
@@ -171,7 +171,7 @@ npm run typecheck    # 主进程/渲染层 TypeScript 检查
 npm test             # Vitest 单元测试
 npm run i18n:check   # 检查四种语言资源与界面覆盖
 npm run build        # 检查语言资源并构建 out/
-npm run dist         # 构建并打出 release/ConTeam-1.4.6-portable.exe
+npm run dist         # 构建并打出 release/ConTeam-1.4.6.1-portable.exe
 ```
 
 图标生成（一般无需重复执行）：
@@ -202,7 +202,7 @@ npm run mock-ai      # http://127.0.0.1:8787/api/paas/v4 · 模型 mock-conteam 
 `npm run dist` 使用 electron-builder 生成 **单文件 portable exe**：
 
 ```
-release/ConTeam-1.4.6-portable.exe
+release/ConTeam-1.4.6.1-portable.exe
 ```
 
 - 目标：Windows x64 portable，无安装过程；首次启动会自解压到临时目录，启动略慢。
@@ -296,7 +296,7 @@ resources/              # 托盘/窗口图标（extraResources）
 
 ## 版本
 
-V1.4.6 · 2026-12-04
+V1.4.6.1 · 2026-12-05
 
 > 本地目录 `期望/` 仅保留在工作区，通过 `.git/info/exclude` 排除；`.claude/settings.json` 纳入版本库以共享 Claude Code 的 git 守卫规则，个人配置 `.claude/settings.local.json` 已在 `.gitignore` 中忽略。
 

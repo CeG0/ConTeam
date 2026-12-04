@@ -609,7 +609,6 @@ export interface PetRuntime {
   mode: PetSettings['activeMode']
   settings: Omit<PetSettings, 'systemPrompt' | 'customImage' | 'motions'>
   customImageUrl?: string
-  canEnableMotions: boolean
   automaticMotionImages?: Partial<Record<PetMotionKind, string>>
   clickMotionMs?: number
   keywordMotion?: { id: string; imageUrl: string }

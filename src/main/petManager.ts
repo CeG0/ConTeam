@@ -59,7 +59,7 @@ export class PetManager {
   private dragStartCursor = { x: 0, y: 0 }
   private dragStartPos = { x: 0, y: 0 }
   private displayListenersBound = false
-  private imageCache = new Map<string, { url: string; animated: boolean; durationMs: number }>()
+  private imageCache = new Map<string, { url: string; durationMs: number }>()
   private keywordMotion: PetRuntime['keywordMotion']
   private motionTimer: NodeJS.Timeout | undefined
 
@@ -91,7 +91,7 @@ export class PetManager {
   }
 
   openChat(): void {
-    if (this.locked || !this.canShow()) return
+    if (this.locked || this.dragging || !this.canShow()) return
     if (this.lastBubble?.kind === 'chat') {
       this.frameForBubble()
       this.window?.show()
@@ -114,7 +114,7 @@ export class PetManager {
   }
 
   showChat(text: string, busy = false, error = false, truncated = false, system = false): void {
-    if (this.locked || !this.canShow()) return
+    if (this.locked || this.dragging || !this.canShow()) return
     this.sendBubble({
       id: `pet-chat-${randomUUID()}`,
       kind: 'chat',
@@ -256,6 +256,8 @@ export class PetManager {
   hide(): void {
     this.chatLifecycle.cancel()
     this.clearKeywordMotion()
+    this.stopDrag()
+    this.dragging = false
     if (this.lastBubble?.kind === 'chat') this.lastBubble = null
     this.frameForBubble()
     this.visible = false
@@ -374,15 +376,15 @@ export class PetManager {
     this.pushRuntime()
   }
 
-  private petImage(imagePath?: string): { url: string; animated: boolean; durationMs: number } | undefined {
+  private petImage(imagePath?: string): { url: string; durationMs: number } | undefined {
     if (!imagePath) return undefined
     if (this.imageCache.has(imagePath)) return this.imageCache.get(imagePath)
     try {
       if (!existsSync(imagePath)) return undefined
       if (statSync(imagePath).size > PET_IMAGE_MAX_BYTES) return undefined
       const bytes = readFileSync(imagePath)
-      const { mime, animated, durationMs } = inspectPetImage(bytes)
-      const image = { url: `data:${mime};base64,${bytes.toString('base64')}`, animated, durationMs }
+      const { mime, durationMs } = inspectPetImage(bytes)
+      const image = { url: `data:${mime};base64,${bytes.toString('base64')}`, durationMs }
       this.imageCache.set(imagePath, image)
       return image
     } catch {
@@ -397,9 +399,7 @@ export class PetManager {
   }
 
   private motionsActive(): boolean {
-    const pet = this.petSettings()
-    return !this.locked && this.canShow() && pet.motions.enabled &&
-      pet.builtinId === 'custom' && this.petImage(pet.customImage)?.animated === false
+    return !this.locked && this.canShow() && this.petSettings().motions.enabled
   }
 
   motionCues(): { keywords: string[]; prompt: string } | undefined {
@@ -410,7 +410,7 @@ export class PetManager {
   }
 
   playKeywordMotion(keyword: string): void {
-    if (!this.visible || !this.motionsActive()) return
+    if (!this.visible || this.dragging || !this.motionsActive()) return
     const match = this.petSettings().motions.keywords.find((entry) => entry.keyword === keyword)
     const image = match && this.petImage(join(paths.petsDir(), match.image))
     if (!image) return
@@ -429,11 +429,10 @@ export class PetManager {
     const privacy = this.deps.getState().settings.privacy
     const loggedIn = this.deps.isLoggedIn()
     const image = loggedIn && pet.builtinId === 'custom' ? this.petImage(customImage) : undefined
-    const canEnableMotions = image?.animated === false
-    const enabled = canEnableMotions && motions.enabled && !this.locked && this.visible && pet.enabled
+    const enabled = this.visible && this.motionsActive()
     const automaticMotionImages: PetRuntime['automaticMotionImages'] = {}
     let clickMotionMs: number | undefined
-    if (enabled && !this.deps.isMainVisible() && !this.lastBubble) {
+    if (enabled && !this.deps.isMainVisible()) {
       for (const kind of PET_MOTION_KINDS) {
         const filename = motions.automatic[kind]
         const motion = filename && this.petImage(join(paths.petsDir(), filename))
@@ -448,7 +447,6 @@ export class PetManager {
       mode: pet.mode === 'auto' ? pet.activeMode : pet.mode,
       settings: { ...pet, name: this.locked || !loggedIn ? '' : pet.name },
       customImageUrl: image?.url,
-      canEnableMotions,
       automaticMotionImages,
       clickMotionMs,
       keywordMotion: enabled ? this.keywordMotion : undefined,
@@ -461,7 +459,7 @@ export class PetManager {
   }
 
   context(): PetRuntime {
-    if (this.locked || this.lastBubble?.kind === 'chat') return this.runtime()
+    if (this.locked || this.dragging || this.lastBubble?.kind === 'chat') return this.runtime()
     const state = this.deps.getState()
     const settings = state.settings
     const derived = buildDerived(state)
@@ -581,7 +579,7 @@ export class PetManager {
   }
 
   sendBubble(bubble: PetBubble): void {
-    if (this.locked) return
+    if (this.locked || this.dragging) return
     if (this.lastBubble?.kind === 'chat' && bubble.kind !== 'chat') return
     this.lastBubble = bubble
     if (!this.canShow()) {
@@ -600,7 +598,6 @@ export class PetManager {
     this.chatLifecycle.cancel()
     this.lastBubble = null
     this.frameForBubble()
-    this.pushRuntime()
     if (this.window && !this.window.isDestroyed()) {
       this.window.webContents.send('pet:bubble', { bubble: null })
     }
@@ -704,10 +701,15 @@ export class PetManager {
   }
 
   dragStart(): void {
-    if (!this.window || this.window.isDestroyed()) return
-    if (this.petSettings().lockPosition) return
-    this.stopDrag()
+    if (
+      this.locked || !this.visible || this.dragging || !this.window ||
+      this.window.isDestroyed() || this.petSettings().lockPosition
+    ) return
     this.dragging = true
+    const hadKeywordMotion = Boolean(this.keywordMotion)
+    this.clearKeywordMotion()
+    if (this.lastBubble) this.clearBubble()
+    else if (hadKeywordMotion) this.pushRuntime()
     this.dragStartCursor = screen.getCursorScreenPoint()
     const [x, y] = this.window.getPosition()
     this.dragStartPos = { x, y }
@@ -754,9 +756,6 @@ export class PetManager {
       switch (update?.kind) {
         case 'enabled':
           if (typeof update.enabled !== 'boolean') throw new Error(t('桌宠动作设置无效'))
-          if (update.enabled && (pet.builtinId !== 'custom' || this.petImage(pet.customImage)?.animated !== false)) {
-            throw new Error(t('请先上传静态桌宠形象，再启用动作'))
-          }
           pet.motions.enabled = update.enabled
           break
         case 'prompt':
@@ -844,7 +843,6 @@ export class PetManager {
         if (!motion) {
           pet.customImage = target
           pet.builtinId = 'custom'
-          if (metadata.animated) pet.motions.enabled = false
         } else if (motion.kind === 'keyword') {
           const entry = pet.motions.keywords.find(({ keyword }) => keyword === motion.keyword)
           if (entry) entry.image = filename
