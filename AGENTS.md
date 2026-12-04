@@ -34,3 +34,4 @@
 
 - 统一 Squash merge，合并后删除来源分支。
 - 发布：`develop` → `main` 的 PR，标题 `chore(release): vX.Y.Z`，合并后打标签 `vX.Y.Z`。
+- 受保护分支的合并冲突处理、发布与快照导入流程见 `CONTRIBUTING.md`。

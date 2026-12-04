@@ -62,11 +62,39 @@ git config --get core.hooksPath   # 应为 .husky/_
 - CI 的 `ci`、`commitlint`、`pr-meta` 全部通过。
 - 使用 **Squash merge**，合并后自动删除来源分支。
 
+## 受保护分支下的合并冲突
+
+统一 Squash 会使 `main` 与 `develop` 的树内容一致但提交历史分叉。`develop → main` 的 PR 对双方各自新增的文件（如 `package.json`、`CONTRIBUTING.md`、`scripts/guard-git.mjs`）可能报 add/add 冲突。
+
+**不要使用 GitHub 网页冲突编辑器**：它会尝试向受保护的 head 分支（`develop`）提交，被 Ruleset 拒绝。正确流程：
+
+```bash
+git switch develop && git pull --ff-only
+git switch -c release/<name>
+git merge origin/main
+# 冲突文件保留 develop 版本
+git checkout --ours <conflicted-file>
+git add <conflicted-file>
+git commit -m "chore(repo): 合并 main 并同步 <name>"
+git push -u origin release/<name>
+```
+
+关闭原 `develop → main` 的 PR，改用 `release/<name> → main` 的新 PR（`pr-meta` 允许 `release/*` 合入 `main`）。
+
 ## 发布
 
 1. 从 `develop` 切 `release/<version>`，更新版本号与 CHANGELOG。
 2. PR 到 `main`，标题 `chore(release): v<version>`，Squash 合并。
-3. `git tag -a v<version> -m "ConTeam <version>" && git push origin v<version>`。
+3. 在 `main` 上打标签并推送：
+   ```bash
+   git tag -a v<version> -m "ConTeam <version>"
+   git push origin v<version>
+   ```
+4. 构建便携版：`npm run dist`，产物为 `release/ConTeam-<version>-portable.exe`（约 106 MB，未签名）。
+5. 在 GitHub Releases 创建对应标签的 Release，上传 exe，并在说明中附 SHA256。
+
+- **不要**把 exe 提交进 git：超过 GitHub 单文件 100 MB 限制；Release 附件不受此限制。
+- PR 标题必须手动使用 Conventional Commits。GitHub 会根据分支名自动生成标题（如 `Release/v1.4.4`），直接提交会导致 `commitlint` 失败；修改标题后该检查会自动重跑。
 
 ## 热修
 
@@ -81,6 +109,19 @@ git config --get core.hooksPath   # 应为 .husky/_
 ## 版本快照
 
 `ConTeamV1.4.3`、`ConTeamV1.4.4` 是无共同历史的孤儿快照，仅作历史归档，不参与日常开发。
+
+如需把某个快照导入为新基线：
+
+```bash
+git switch main && git pull --ff-only
+git switch -c chore/import-<version>
+git checkout origin/ConTeamV<version> -- .   # 只覆盖快照中存在的文件，保留治理文件
+# 补回 package.json 的 prepare/husky/commitlint、.gitignore 与 README 治理说明
+npm install
+npm run i18n:check && npm run typecheck && npm test && npm run build
+```
+
+然后 PR 到 `develop`，再走 `develop → main` 发布流程。
 
 ## 治理
 
