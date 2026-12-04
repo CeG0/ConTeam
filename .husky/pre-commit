@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+branch=$(git rev-parse --abbrev-ref HEAD)
+case "$branch" in
+  main|develop)
+    echo "禁止直接在 $branch 提交。请先：git switch -c <type>/<slug> $branch"
+    exit 1
+    ;;
+esac
+
+npm run i18n:check
+npm run typecheck
