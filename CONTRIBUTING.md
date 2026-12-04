@@ -2,6 +2,16 @@
 
 `main` 保存可发布版本，`develop` 是日常集成分支。两者均为受保护分支，**禁止直接提交、强推或删除**。
 
+欢迎任何形式的贡献：报告问题、提出建议、改进文档、修复缺陷或新增功能。大型改动建议先开 Issue 讨论，避免重复劳动。
+
+## 如何贡献
+
+1. 在 GitHub Issues 中搜索是否已有相同问题；没有则新建，写清复现步骤或需求背景。
+2. Fork 仓库或使用分支权限，从 `develop` 创建 `<type>/<slug>` 分支。
+3. 完成改动，运行 `npm run i18n:check && npm run typecheck && npm test`。
+4. 使用 Conventional Commits 提交，向 `develop` 开 PR 并填写模板。
+5. 等待 `ci`、`commitlint`、`pr-meta` 通过和维护者审查；合并方式为 Squash。
+
 ## 分支模型
 
 | 分支 | 用途 | 切出 | PR 目标 |
@@ -108,14 +118,19 @@ git push -u origin release/<name>
 
 ## 版本快照
 
-`ConTeamV1.4.3`、`ConTeamV1.4.4` 是无共同历史的孤儿快照，仅作历史归档，不参与日常开发。
+V1.4.3、V1.4.4 曾以无共同历史的孤儿分支 `ConTeamV1.4.3`、`ConTeamV1.4.4` 提供，现这些分支已删除，快照改用标签归档：
+
+| 标签 | 内容 |
+| --- | --- |
+| `v1.4.3-legacy` | V1.4.3 孤儿快照 |
+| `v1.4.4-legacy` | V1.4.4 孤儿快照 |
 
 如需把某个快照导入为新基线：
 
 ```bash
 git switch main && git pull --ff-only
 git switch -c chore/import-<version>
-git checkout origin/ConTeamV<version> -- .   # 只覆盖快照中存在的文件，保留治理文件
+git checkout v<version>-legacy -- .   # 只覆盖快照中存在的文件，保留治理文件
 # 补回 package.json 的 prepare/husky/commitlint、.gitignore 与 README 治理说明
 npm install
 npm run i18n:check && npm run typecheck && npm test && npm run build

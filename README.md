@@ -286,6 +286,14 @@ resources/              # 托盘/窗口图标（extraResources）
 
 ---
 
+## 参与贡献
+
+欢迎提交 Issue 和 Pull Request。请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，了解分支模型、提交信息规范与本地检查流程。
+
+## 许可
+
+本项目采用 [MIT License](LICENSE)。第三方依赖许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
 ## 版本
 
 V1.4.4 · 2026-12-03
