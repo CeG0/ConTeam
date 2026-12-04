@@ -1,6 +1,7 @@
 import { PetChatService } from './petChatService'
 import { applyReplyActions, canControlPlans, replyActionPrompt } from './aiReplyActions'
 import { PRIVACY_SETTINGS } from '../shared/types'
+import { APP_VERSION } from '../shared/version'
 import { associatedPetCon, petSettingText } from '../shared/petChat'
 import { cleanCategory } from '../shared/categories'
 import { t } from "../shared/i18n"
@@ -650,7 +651,6 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             builtinId === 'custom' || isPetBuiltinId(builtinId)
               ? builtinId
               : 'blue'
-          if (settings.pet.builtinId !== 'custom') settings.pet.motions.enabled = false
         }
         if (petUpdate.size !== undefined) {
           if (!['sm', 'md', 'lg'].includes(petUpdate.size))
@@ -1750,7 +1750,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   })
 
   // ---------- app ----------
-  handle('app:version', () => app.getVersion())
+  handle('app:version', () => APP_VERSION)
   handle('app:language', () => store.get().settings.language)
   handle('app:open-data-folder', () => shell.openPath(userDataDir()))
   handle('app:quit', () => {
@@ -1838,7 +1838,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         schemaVersion: SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         app: 'ConTeam',
-        version: app.getVersion(),
+        version: APP_VERSION,
         data: { ...state, settings: safeSettings }
       }
       const result = await dialog.showSaveDialog({

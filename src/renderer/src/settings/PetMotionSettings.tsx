@@ -6,9 +6,8 @@ import { Button, Field, TextArea, TextInput, Toggle } from '../components/ui'
 import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 
-export function PetMotionSettings({ motions, canEnable }: {
+export function PetMotionSettings({ motions }: {
   motions: PetMotions
-  canEnable: boolean
 }): React.ReactElement {
   const setState = useApp((store) => store.setState)
   const showToast = useApp((store) => store.showToast)
@@ -64,11 +63,9 @@ export function PetMotionSettings({ motions, canEnable }: {
       <div className="settings-row">
         <div>
           <strong>{t('启用桌宠动作')}</strong>
-          <p>{canEnable ? t('主界面或桌宠气泡显示时，暂停待机、拖拽和点击动作。') : t('请先上传静态桌宠形象，再启用动作')}</p>
+          <p>{t('主界面显示时暂停待机、拖拽和点击动作。拖拽桌宠时会收起气泡。')}</p>
         </div>
-        {canEnable || motions.enabled ? (
-          <Toggle ariaLabel={t('启用桌宠动作')} checked={motions.enabled && canEnable} onChange={(enabled) => void update({ kind: 'enabled', enabled: canEnable && enabled })} />
-        ) : null}
+        <Toggle ariaLabel={t('启用桌宠动作')} checked={motions.enabled} onChange={(enabled) => void update({ kind: 'enabled', enabled })} />
       </div>
       {automatic.map(([kind, label]) => (
         <div className="settings-row" key={kind}>

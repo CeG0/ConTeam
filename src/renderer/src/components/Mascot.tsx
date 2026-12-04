@@ -13,7 +13,7 @@ export function PetAvatar({
   mood?: 'happy' | 'sleepy' | 'cheer'
 }): React.ReactElement {
   const [failedImage, setFailedImage] = useState<string>()
-  if (variant === 'custom' && imageUrl && imageUrl !== failedImage) {
+  if (imageUrl && imageUrl !== failedImage) {
     return <img className="mascot" src={imageUrl} alt={name} draggable={false} onError={() => setFailedImage(imageUrl)} />
   }
   return <Mascot variant={variant === 'custom' ? 'blue' : variant} mood={mood} />
