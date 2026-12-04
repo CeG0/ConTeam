@@ -2,3 +2,4 @@
 src/shared/locales/*.json text eol=lf
 .husky/* text eol=lf
 .github/workflows/*.yml text eol=lf
+licenses/*.txt text eol=lf

@@ -18,6 +18,12 @@ electronDownload:
 extraResources:
   - from: resources
     to: resources
+  - from: LICENSE
+    to: LICENSE
+  - from: THIRD-PARTY-NOTICES.md
+    to: THIRD-PARTY-NOTICES.md
+  - from: licenses
+    to: licenses
 win:
   target:
     - target: portable
