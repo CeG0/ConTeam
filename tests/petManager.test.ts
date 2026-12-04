@@ -200,15 +200,28 @@ describe('companion chat window and quick actions', () => {
     manager.clearBubble()
     expect(window.bounds.height).toBe(450)
   })
-  it('persists the normal-window anchor after dragging an expanded chat', async () => {
+  it('closes chat before dragging, keeps its anchor, and blocks bubbles during the drag', async () => {
+    const cancel = vi.fn()
+    manager.setChatLifecycle({ cancel, settingsChanged: vi.fn() })
     manager.show()
     manager.openChat()
-    const window = h.windows[0]
+    const window = h.windows[0],
+      bottom = window.bounds.y + window.bounds.height
+    manager.dragStart()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(window.bounds.height).toBe(450)
+    expect(window.bounds.y + window.bounds.height).toBe(bottom)
+    expect(manager.runtime().bubble).toBeNull()
+    expect(manager.context().bubble).toBeNull()
+    manager.openChat()
+    manager.showChat('Late reply')
+    manager.sendBubble({ id: 'reminder', text: 'Reminder', actions: [] })
+    expect(manager.runtime().bubble).toBeNull()
     window.setPosition(50, 100)
     await manager.dragEnd()
-    expect(state.settings.pet.y).toBe(290)
-    manager.clearBubble()
-    expect(window.bounds.y).toBe(state.settings.pet.y)
+    expect(state.settings.pet).toMatchObject({ x: 50, y: 100 })
+    expect(manager.runtime().bubble).toBeNull()
+    expect(manager.context().bubble).toBeTruthy()
   })
   it('does not save an avatar chosen from a dialog after the app has locked', async () => {
     let finish!: (value: any) => void
@@ -248,28 +261,27 @@ describe('companion chat window and quick actions', () => {
     expect((await manager.chooseImage()).ok).toBe(false)
     expect(h.dialog).not.toHaveBeenCalled()
   })
-  it('requires a static portrait and pauses automatic actions while a window or bubble is open', async () => {
-    await expect(manager.updateMotions({ kind: 'enabled', enabled: true })).rejects.toThrow('静态')
-    state.settings.pet.builtinId = 'custom'
-    state.settings.pet.customImage = resolve('tests/fixtures/pet-animated.gif')
-    await expect(manager.updateMotions({ kind: 'enabled', enabled: true })).rejects.toThrow('静态')
-    state.settings.pet.customImage = resolve('tests/fixtures/pet-static.png')
+  it('uses motions with built-in and animated portraits and pauses automatic actions when the main window opens', async () => {
     const gif = resolve('tests/fixtures/pet-animated.gif')
     h.dialog.mockResolvedValue({ canceled: false, filePaths: [gif] })
     expect((await manager.chooseMotion({ kind: 'idle' })).ok).toBe(true)
     expect((await manager.chooseMotion({ kind: 'keyword', keyword: '庆祝' })).ok).toBe(true)
     await manager.updateMotions({ kind: 'enabled', enabled: true })
-    expect(manager.runtime().automaticMotionImages?.idle).toEqual(petImageDataUrl(await readFile(gif)))
+    const idle = petImageDataUrl(await readFile(gif))
+    expect(manager.runtime().automaticMotionImages?.idle).toEqual(idle)
+    expect((await manager.chooseImage()).ok).toBe(true)
+    expect(state.settings.pet.motions.enabled).toBe(true)
+    await manager.updateMotions({ kind: 'enabled', enabled: false })
+    await manager.updateMotions({ kind: 'enabled', enabled: true })
+    expect(manager.runtime().customImageUrl).toMatch(/^data:image\/gif/)
+    expect(manager.runtime().automaticMotionImages?.idle).toEqual(idle)
     expect(manager.motionCues()?.keywords).toEqual(['庆祝'])
     mainVisible = true
     expect(manager.runtime().automaticMotionImages?.idle).toBeUndefined()
     manager.playKeywordMotion('庆祝')
     expect(manager.runtime().keywordMotion?.imageUrl).toMatch(/^data:image\/gif/)
     mainVisible = false
-    manager.context()
-    expect(manager.runtime().automaticMotionImages?.idle).toBeUndefined()
-    manager.clearBubble()
-    expect(manager.runtime().automaticMotionImages?.idle).toBeDefined()
+    expect(manager.context().automaticMotionImages?.idle).toEqual(idle)
     await manager.updateMotions({ kind: 'enabled', enabled: false })
     expect(manager.runtime().keywordMotion).toBeUndefined()
     expect(manager.motionCues()).toBeUndefined()

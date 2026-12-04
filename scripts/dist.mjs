@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { APP_VERSION, BUILD_REVISION } from '../src/shared/version.mjs'
 
 const env = {
   ...process.env,
@@ -8,6 +9,7 @@ const env = {
     'https://npmmirror.com/mirrors/electron-builder-binaries/',
   CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 }
+if (BUILD_REVISION) env.BUILD_NUMBER = BUILD_REVISION
 
 const bin = join(
   process.cwd(),
@@ -17,7 +19,8 @@ const bin = join(
 )
 
 console.log('Packaging ConTeam (Windows portable)…')
-const result = spawnSync(bin, ['--win', 'portable'], {
+const args = ['--win', 'portable', `--config.buildVersion=${APP_VERSION}`]
+const result = spawnSync(bin, args, {
   stdio: 'inherit',
   env,
   shell: process.platform === 'win32'

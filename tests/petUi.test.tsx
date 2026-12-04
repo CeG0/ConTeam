@@ -69,7 +69,6 @@ function setup(language: AppLanguage = 'zh-CN'): PublicState {
     paused: false,
     hideAmounts: false,
     hideAiChat: false,
-    canEnableMotions: false,
     customImageUrl: 'data:image/gif;base64,R0lGODlh',
     bubble: null
   } satisfies PetRuntime
@@ -282,6 +281,79 @@ describe('companion bubble interactions', () => {
     await chat()
     emit({ id: 'answer', kind: 'chat', text: '设置', actions: [] })
     expect(screen.getByText('Mimi：设置')).toBeTruthy()
+  })
+})
+
+describe('companion motions', () => {
+  const idle = 'data:image/gif;base64,SUQ='
+  const click = 'data:image/webp;base64,Q0s='
+  const drag = 'data:image/png;base64,RFJBRw=='
+  const start = { button: 0, pointerId: 1, screenX: 10, screenY: 10 }
+
+  function portrait(): HTMLElement {
+    const target = screen.getByTitle(t('点击或右键交流 · 拖动移动 · 更多操作打开菜单'))
+    target.setPointerCapture = vi.fn()
+    target.releasePointerCapture = vi.fn()
+    return target
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('switches from idle to click and drag without flashing the built-in portrait', async () => {
+    setup()
+    h.value = {
+      ...h.value,
+      settings: { ...h.value.settings, builtinId: 'blue' },
+      customImageUrl: undefined,
+      automaticMotionImages: { idle, click, drag }
+    }
+    let finish!: (value: PetRuntime) => void
+    h.api.pet.context.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    vi.useFakeTimers()
+    render(<PetApp />)
+    await act(async () => {})
+    const target = portrait()
+    act(() => vi.advanceTimersByTime(3000))
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(idle)
+    fireEvent.pointerDown(target, start)
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(idle)
+    fireEvent.pointerUp(target, start)
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(click)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(h.api.pet.context).toHaveBeenCalledTimes(1)
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(click)
+
+    fireEvent.pointerDown(target, start)
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(click)
+    fireEvent.pointerMove(target, { ...start, screenX: 24 })
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(drag)
+    fireEvent.pointerUp(target, start)
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(idle)
+    await act(async () => finish({ ...h.value, bubble: { id: 'late', text: 'Late bubble', actions: [] } }))
+    expect(screen.queryByText('Late bubble')).toBeNull()
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(idle)
+  })
+
+  it('closes chat after crossing the drag threshold and restores idle on release', async () => {
+    setup()
+    h.value.automaticMotionImages = { idle, click, drag }
+    await chat()
+    const target = portrait()
+    fireEvent.pointerDown(target, start)
+    fireEvent.pointerMove(target, { ...start, screenX: 13 })
+    expect(screen.getByLabelText(companionInput())).toBeTruthy()
+    expect(h.api.pet.dragStart).not.toHaveBeenCalled()
+
+    fireEvent.pointerMove(target, { ...start, screenX: 24 })
+    expect(h.api.pet.dragStart).toHaveBeenCalledOnce()
+    expect(screen.queryByLabelText(companionInput())).toBeNull()
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(drag)
+    emit({ id: 'late', kind: 'chat', text: 'Late reply', actions: [] })
+    expect(screen.queryByLabelText(companionInput())).toBeNull()
+    fireEvent.pointerUp(target, start)
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(idle)
+    expect(h.api.pet.context).toHaveBeenCalledTimes(1)
+    expect(h.api.pet.dragEnd).toHaveBeenCalledOnce()
   })
 })
 
