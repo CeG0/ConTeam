@@ -42,7 +42,7 @@ function setup(hidden = false, language: AppLanguage = 'zh-CN'): PublicState {
   state.settings = testSettings({
     displayCurrency: 'CNY',
     language,
-    privacy: { hideAmounts: hidden }
+    privacy: { ...testSettings().privacy, hideAmounts: hidden }
   }) as any
   const value: PublicState = {
     ...state,
@@ -52,8 +52,7 @@ function setup(hidden = false, language: AppLanguage = 'zh-CN'): PublicState {
   }
   setLanguage(language)
   setMoneyHidden(hidden)
-  document.body.classList.toggle('hide-amounts', hidden)
-  useApp.setState({ state: value, modal: null, toast: null })
+  useApp.setState({ state: value, modal: null, toast: null, privacyOverrides: {} })
   mock.api.assets.upsert.mockResolvedValue(value)
   mock.api.market.search.mockResolvedValue([])
   return value
@@ -78,11 +77,10 @@ afterEach(() => {
   cleanup()
   setLanguage('zh-CN')
   setMoneyHidden(false)
-  document.body.classList.remove('hide-amounts')
 })
 
 describe('V1.4.3 local privacy controls', () => {
-  it('reveals only one row, never changes the global preference, and resets on global toggles or remount', () => {
+  it('remembers a row across navigation and resets the override on preference changes and locking', () => {
     const state = setup(true)
     assets(state)
     const view = render(<AssetTable />)
@@ -97,18 +95,21 @@ describe('V1.4.3 local privacy controls', () => {
     act(() =>
       useApp
         .getState()
-        .setState({ ...state, settings: { ...state.settings, privacy: { hideAmounts: false } } })
+        .setState({ ...state, settings: { ...state.settings, privacy: { ...state.settings.privacy, hideAmounts: false } } })
     )
     act(() =>
       useApp
         .getState()
-        .setState({ ...state, settings: { ...state.settings, privacy: { hideAmounts: true } } })
+        .setState({ ...state, settings: { ...state.settings, privacy: { ...state.settings.privacy, hideAmounts: true } } })
     )
     expect(row1.textContent).not.toContain('1,000.00')
     fireEvent.click(within(row1).getByRole('button', { name: '显示Account 1' }))
     view.unmount()
     render(<AssetTable />)
-    expect(screen.getByText('Account 1').closest('tr')!.textContent).not.toContain('1,000.00')
+    const remounted = screen.getByText('Account 1').closest('tr')!
+    expect(remounted.textContent).toContain('1,000.00')
+    act(() => useApp.getState().setAuth({ loggedIn: true, hasAccount: true, locked: true, username: 'User' }))
+    expect(remounted.textContent).not.toContain('1,000.00')
   })
   it('lets total assets and asset changes be controlled independently', () => {
     const state = setup(true)
@@ -149,9 +150,68 @@ describe('V1.4.3 local privacy controls', () => {
     fireEvent.click(screen.getByRole('button', { name: '隐藏总资产趋势' }))
     expect(screen.queryAllByTestId('chart')).toHaveLength(0)
   })
+  it('keeps AI chat visible when only money is hidden and applies the separate chat preference', () => {
+    const state = setup(true)
+    state.chat = [{ id: 'chat', role: 'assistant', content: 'A budget of 120', createdAt: '' }]
+    render(<OverviewTab />)
+    expect(screen.getByText('A budget of 120')).toBeTruthy()
+    act(() => useApp.getState().setState({
+      ...state,
+      settings: { ...state.settings, privacy: { ...state.settings.privacy, hideAiChat: true } }
+    }))
+    expect(screen.queryByText('A budget of 120')).toBeNull()
+    expect(screen.getByText('AI 内容已隐藏')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '显示AI 对话内容' }))
+    expect(screen.getByText('A budget of 120')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '显示总资产' })).toBeTruthy()
+  })
+  it('remembers a hidden plan in its different lists across a Con switch', () => {
+    const state = setup()
+    state.plans = [{
+      id: 'private-plan', kind: 'daily', title: 'Private plan', description: 'Private detail',
+      project: 'Personal project', startDate: localDateKey(), frequency: { type: 'once' },
+      archived: false, createdAt: ''
+    }]
+    state.derived = buildDerived(state as any)
+    const view = render(<PlansPage />)
+    const row = screen.getByText('Private detail').closest('li')!
+    fireEvent.click(within(row).getByRole('button', { name: '隐藏计划内容' }))
+    expect(screen.queryByText('Private plan')).toBeNull()
+    expect(screen.queryByText('Private detail')).toBeNull()
+    view.rerender(<OverviewTab />)
+    view.rerender(<PlansPage />)
+    expect(screen.queryByText('Private plan')).toBeNull()
+    const hidden = screen.getAllByText('计划内容已隐藏')[0].closest('li')!
+    fireEvent.click(within(hidden).getByRole('button', { name: '显示计划内容' }))
+    expect(screen.getByText('Private detail')).toBeTruthy()
+  })
 })
 
 describe('V1.4.3 category input and chart workflows', () => {
+  it('filters transactions and totals by inclusive dates and returns to today', () => {
+    const state = setup()
+    const today = localDateKey()
+    const firstDate = addDays(today, -2)
+    const lastDate = addDays(today, -1)
+    state.transactions = [
+      { id: 'start', date: firstDate, type: 'expense', category: 'Test', note: 'Old expense', amount: 30, amountCNY: 30, currency: 'CNY', createdAt: '' },
+      { id: 'end', date: lastDate, type: 'income', category: 'Test', note: 'Old income', amount: 80, amountCNY: 80, currency: 'CNY', createdAt: '' },
+      { id: 'today', date: today, type: 'expense', category: 'Test', note: 'Current expense', amount: 10, amountCNY: 10, currency: 'CNY', createdAt: '' }
+    ]
+    const { container } = render(<OverviewTab />)
+    const card = within(container.querySelector('.today-tx-card') as HTMLElement)
+    expect(card.getByText(/Current expense/)).toBeTruthy()
+    expect(card.queryByText(/Old expense/)).toBeNull()
+    fireEvent.change(card.getByLabelText('开始日期'), { target: { value: firstDate } })
+    fireEvent.change(card.getByLabelText('结束日期'), { target: { value: lastDate } })
+    expect(card.getByText(/Old expense/)).toBeTruthy()
+    expect(card.getByText(/Old income/)).toBeTruthy()
+    expect(card.queryByText(/Current expense/)).toBeNull()
+    expect(card.getByText(/支出.*30\.00.*收入.*80\.00/)).toBeTruthy()
+    fireEvent.click(card.getByRole('button', { name: '今天' }))
+    expect(card.getByText(/Current expense/)).toBeTruthy()
+    expect(card.queryByText(/Old income/)).toBeNull()
+  })
   it('requires an Other label, sends the actual name, and offers it for reuse', async () => {
     const state = setup()
     mock.api.finance.addTransaction.mockImplementation(async (input) => ({

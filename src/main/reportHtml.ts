@@ -5,6 +5,7 @@ import type { AssetType, PublicSettings } from '../shared/types'
 import { formatCNY, formatPercent } from '../shared/money'
 import { planStatusLabel } from '../shared/reportData'
 import { validDietImage } from '../shared/diet'
+import { APP_VERSION } from '../shared/version'
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -525,6 +526,6 @@ export function buildReportHtml(data: ReportData): string {
   </header>
   ${warningHtml(data)}
   ${content}
-  <div class="limitation">${t("本报告由 ConTeam V1.4.2 在本地生成。")}${data.kind === 'diet' ? t("菜谱与信标为当前选中内容；营养分析依据用户提供信息，未称重时不提供精确热量，排除词仅做文本匹配。") : t("金额与完成率受数据完整性限制。仅关联的收支会调整储蓄余额，历史未关联流水不回放。未启用的负债与成本收益章节不会被虚构。AI 分析仅供参考。")}</div>
+  <div class="limitation">${t('本报告由 ConTeam V{0} 在本地生成。', { '0': APP_VERSION })}${data.kind === 'diet' ? t("菜谱与信标为当前选中内容；营养分析依据用户提供信息，未称重时不提供精确热量，排除词仅做文本匹配。") : t("金额与完成率受数据完整性限制。仅关联的收支会调整储蓄余额，历史未关联流水不回放。未启用的负债与成本收益章节不会被虚构。AI 分析仅供参考。")}</div>
 </div></body></html>`
 }

@@ -1,5 +1,6 @@
 import { PetChatService } from './petChatService'
-import { petSettingText } from '../shared/petChat'
+import { PRIVACY_SETTINGS } from '../shared/types'
+import { associatedPetCon, petSettingText } from '../shared/petChat'
 import { cleanCategory } from '../shared/categories'
 import { t } from "../shared/i18n"
 import {
@@ -105,7 +106,7 @@ import {
   normalizeMemorySettings,
   rememberExchange
 } from '../shared/memory'
-import { sendToAll, navigateMain } from './windows'
+import { sendToAll, navigateMain, showMain } from './windows'
 
 export interface SessionState {
   username: string | null
@@ -712,7 +713,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           settings.pet.mode = petUpdate.mode
         }
         if (petUpdate.activeMode !== undefined) {
-          if (!['economy', 'plan'].includes(petUpdate.activeMode))
+          if (!['economy', 'plan', 'diet'].includes(petUpdate.activeMode))
             throw new Error(t("桌宠模式无效"))
           settings.pet.activeMode = petUpdate.activeMode
         }
@@ -781,8 +782,9 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         }
       }
       if (update.privacy) {
-        if (update.privacy.hideAmounts !== undefined) {
-          settings.privacy.hideAmounts = Boolean(update.privacy.hideAmounts)
+        for (const key of PRIVACY_SETTINGS) {
+          const value = update.privacy[key]
+          if (value !== undefined) settings.privacy[key] = Boolean(value)
         }
       }
       syncPortfolio(draft)
@@ -1824,17 +1826,21 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     quitApp()
   })
   handle('app:open-main', () => {
-    navigateMain({ page: 'economy' })
+    if (session.username && !session.locked) {
+      navigateMain({ page: associatedPetCon(store.get().settings.pet) })
+    } else {
+      showMain()
+    }
   })
-  handle('app:navigate', (_event, payload: NavigatePayload) => {
+  handle('app:navigate', async (_event, payload: NavigatePayload) => {
     if (
       !payload ||
       !['economy', 'plans', 'diet', 'settings'].includes(payload.page)
     ) {
       throw new Error(t("页面参数无效"))
     }
-    if (payload.page === 'economy' || payload.page === 'plans') {
-      pet.setActiveMode(payload.page === 'plans' ? 'plan' : 'economy')
+    if (payload.page !== 'settings') {
+      await pet.setActiveMode(payload.page === 'plans' ? 'plan' : payload.page)
     }
     navigateMain(payload)
   })

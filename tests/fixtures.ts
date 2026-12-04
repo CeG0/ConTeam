@@ -50,7 +50,7 @@ export function testSettings(overrides: Partial<PublicSettings> = {}): PublicSet
       minGapMinutes: 60,
       maxPerTaskPerDay: 2
     },
-    privacy: { hideAmounts: false },
+    privacy: { hideAmounts: false, hidePlans: false, hideAiChat: false, hideAiAnalysis: false },
     theme: 'light',
     ...overrides
   }

@@ -1,35 +1,41 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { formatCurrency, formatPercent } from '@shared/money'
+import type { PrivacySetting } from '@shared/types'
 import { useApp } from '../lib/store'
 
 type Visibility = { hidden: boolean; toggle: () => void }
 const Context = createContext<Visibility | null>(null)
 
-/** Local overrides are transient and reset whenever the global preference changes. */
-export function AmountScope({ children }: { children: React.ReactNode }): React.ReactElement {
-  const globalHidden = useApp((s) => Boolean(s.state?.settings.privacy.hideAmounts))
-  const [override, setOverride] = useState<{ global: boolean; hidden: boolean } | null>(null)
-  const hidden = override?.global === globalHidden ? override.hidden : globalHidden
-  useEffect(() => setOverride(null), [globalHidden])
+export function PrivacyScope({
+  scopeId,
+  setting = 'hideAmounts',
+  children
+}: {
+  scopeId: string
+  setting?: PrivacySetting
+  children: React.ReactNode
+}): React.ReactElement {
+  const hidden = useApp((state) =>
+    Boolean(state.state?.settings.privacy[setting]) !== Boolean(state.privacyOverrides[setting]?.has(scopeId))
+  )
+  const toggle = useApp((state) => state.togglePrivacyOverride)
   return (
-    <Context.Provider
-      value={{ hidden, toggle: () => setOverride({ global: globalHidden, hidden: !hidden }) }}
-    >
+    <Context.Provider value={{ hidden, toggle: () => toggle(setting, scopeId) }}>
       {children}
     </Context.Provider>
   )
 }
 
-export function useAmountVisibility(): Visibility {
+export function usePrivacyVisibility(): Visibility {
   const scope = useContext(Context)
   const globalHidden = useApp((s) => Boolean(s.state?.settings.privacy.hideAmounts))
   return scope || { hidden: globalHidden, toggle: () => {} }
 }
 
-export function AmountEye({ label }: { label: string }): React.ReactElement {
-  const { hidden, toggle } = useAmountVisibility()
+export function PrivacyEye({ label }: { label: string }): React.ReactElement {
+  const { hidden, toggle } = usePrivacyVisibility()
   const title = hidden ? t('显示{0}', { '0': label }) : t('隐藏{0}', { '0': label })
   return (
     <button
@@ -56,7 +62,7 @@ export function PrivateValue({
     hidden: boolean
   }) => React.ReactNode
 }): React.ReactElement {
-  const { hidden } = useAmountVisibility()
+  const { hidden } = usePrivacyVisibility()
   return (
     <span className="private-value">
       {children({
@@ -70,23 +76,18 @@ export function PrivateValue({
 
 export function PrivateRegion({
   children,
-  text,
+  hiddenText,
   className = ''
 }: {
   children?: React.ReactNode
-  text?: string
+  hiddenText?: string
   className?: string
 }): React.ReactElement {
-  const { hidden } = useAmountVisibility()
+  const { hidden } = usePrivacyVisibility()
   return (
-    <div className={`private-region ${className}`} data-amount-hidden={hidden}>
-      {text !== undefined ? (
-        <>
-          {hidden ? text.replace(/\d/g, '•') : text}
-          {children}
-        </>
-      ) : hidden ? (
-        <p className="amount-placeholder">{t('金额已隐藏')}</p>
+    <div className={className}>
+      {hidden ? (
+        hiddenText || <p className="amount-placeholder">{t('金额已隐藏')}</p>
       ) : (
         children
       )}

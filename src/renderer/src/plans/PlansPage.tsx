@@ -45,6 +45,7 @@ import {
 import { ReportModal } from '../reports/ReportModal'
 import { PlanHistoryModal } from './PlanHistoryModal'
 import { PlanRecordDialog } from './PlanRecordDialog'
+import { PlanPrivacyRow } from './PlanPrivacyRow'
 import { completionSummary } from '@shared/planRecords'
 import { AiChat } from '../economy/AiChat'
 
@@ -508,7 +509,7 @@ export function PlansPage(): React.ReactElement {
                 const key = `${item.planId}|${item.date}`
                 const plan = state.plans.find((entry) => entry.id === item.planId)
                 return (
-                  <li key={`${key}-today`} className={item.status === 'done' ? 'done' : ''}>
+                  <PlanPrivacyRow key={`${key}-today`} planId={item.planId} className={item.status === 'done' ? 'done' : ''}>
                     <button
                       type="button"
                       className={`check ${item.status === 'done' ? 'checked' : ''}`}
@@ -551,7 +552,7 @@ export function PlansPage(): React.ReactElement {
                     <PriorityBadge item={item} />
                     <Badge tone={statusTone(item.status)}>{planStatusLabel(item.status)}</Badge>
                     {statusMenu(item)}
-                  </li>
+                  </PlanPrivacyRow>
                 )
               })}
             </ul>
@@ -586,7 +587,7 @@ export function PlansPage(): React.ReactElement {
               {managedPlans.map((plan) => {
                 const progress = planProgress(plan, state.checkins, today)
                 return (
-                  <li key={plan.id}>
+                  <PlanPrivacyRow key={plan.id} planId={plan.id}>
                     <div className="long-plan-head">
                       <div>
                         <strong>
@@ -635,7 +636,7 @@ export function PlansPage(): React.ReactElement {
                         {progress.done}/{progress.total} · {Math.round(progress.rate * 100)}%
                       </span>
                     </div>
-                  </li>
+                  </PlanPrivacyRow>
                 )
               })}
             </ul>
@@ -658,7 +659,7 @@ export function PlansPage(): React.ReactElement {
               {unfinished.slice(0, 18).map((item) => {
                 const key = `${item.planId}|${item.date}`
                 return (
-                  <li key={`${key}-unfinished`}>
+                  <PlanPrivacyRow key={`${key}-unfinished`} planId={item.planId}>
                     <button
                       type="button"
                       className="check"
@@ -693,7 +694,7 @@ export function PlansPage(): React.ReactElement {
                     <PriorityBadge item={item} />
                     {item.currentDate < today ? <Badge tone="warn">{t('逾期')}</Badge> : null}
                     {statusMenu(item)}
-                  </li>
+                  </PlanPrivacyRow>
                 )
               })}
             </ul>
@@ -713,7 +714,7 @@ export function PlansPage(): React.ReactElement {
               {recentMissed.slice(0, 12).map((item) => {
                 const key = `${item.planId}|${item.date}`
                 return (
-                  <li key={`${key}-missed`}>
+                  <PlanPrivacyRow key={`${key}-missed`} planId={item.planId}>
                     <button
                       type="button"
                       className="check"
@@ -737,7 +738,7 @@ export function PlansPage(): React.ReactElement {
                     </div>
                     <Badge tone="neutral">{t('待确认')}</Badge>
                     {statusMenu(item)}
-                  </li>
+                  </PlanPrivacyRow>
                 )
               })}
             </ul>
@@ -758,7 +759,7 @@ export function PlansPage(): React.ReactElement {
           ) : (
             <ul className="plan-list compact">
               {adjustments.slice(0, 12).map((item) => (
-                <li key={`${item.planId}|${item.date}-adjust`}>
+                <PlanPrivacyRow key={`${item.planId}|${item.date}-adjust`} planId={item.planId}>
                   <span className={`status-mark ${item.status}`} />
                   <div className="plan-main">
                     <strong>
@@ -776,7 +777,7 @@ export function PlansPage(): React.ReactElement {
                   </div>
                   <Badge tone={statusTone(item.status)}>{planStatusLabel(item.status)}</Badge>
                   {statusMenu(item)}
-                </li>
+                </PlanPrivacyRow>
               ))}
             </ul>
           )}
@@ -796,7 +797,7 @@ export function PlansPage(): React.ReactElement {
           ) : (
             <ul className="plan-list compact">
               {summary.todayActualDone.slice(0, 12).map((item) => (
-                <li key={`${item.planId}|${item.date}-actual`}>
+                <PlanPrivacyRow key={`${item.planId}|${item.date}-actual`} planId={item.planId}>
                   <span className="status-mark done" />
                   <div className="plan-main">
                     <strong>
@@ -828,7 +829,7 @@ export function PlansPage(): React.ReactElement {
                   </div>
                   <Badge tone="success">{t('完成')}</Badge>
                   {statusMenu(item)}
-                </li>
+                </PlanPrivacyRow>
               ))}
             </ul>
           )}

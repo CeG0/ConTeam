@@ -4,7 +4,7 @@ import type { PetAction, PetBubble, PetRuntime } from '@shared/types'
 import { t, setLanguage, localizeGeneratedText } from '@shared/i18n'
 import { petName, PET_MESSAGE_LIMIT } from '@shared/petChat'
 import { api, errorText } from '../lib/api'
-import { Mascot } from '../components/Mascot'
+import { PetAvatar } from '../components/Mascot'
 
 const SIZE_PX: Record<string, number> = { sm: 140, md: 190, lg: 250 }
 export function PetApp(): React.ReactElement {
@@ -16,7 +16,6 @@ export function PetApp(): React.ReactElement {
     [error, setError] = useState(''),
     [submitting, setSubmitting] = useState(false),
     [confirmClear, setConfirmClear] = useState(false)
-  const [failedImage, setFailedImage] = useState<string | null>(null)
   const pointer = useRef({ x: 0, y: 0, moved: false, active: false })
   const runtimeRef = useRef<PetRuntime | null>(null),
     request = useRef(0),
@@ -83,11 +82,6 @@ export function PetApp(): React.ReactElement {
   if (!runtime || !runtime.loggedIn) return <div className="pet-root" />
   const size = SIZE_PX[runtime.settings.size] || 190,
     name = petName(runtime.settings)
-  const showCustom =
-    !runtime.locked &&
-    runtime.settings.builtinId === 'custom' &&
-    runtime.customImageUrl &&
-    failedImage !== runtime.customImageUrl
   const visible = runtime.locked ? null : bubble,
     chat = visible?.kind === 'chat',
     busy = Boolean(visible?.busy || submitting)
@@ -95,8 +89,9 @@ export function PetApp(): React.ReactElement {
     visible?.system || visible?.error || visible?.busy || !chat
       ? localizeGeneratedText(visible?.text)
       : visible?.text || ''
-  const text = runtime.hideAmounts ? ownedText.replace(/\d/g, '•') : ownedText
-  const modeLabel = runtime.locked ? t('已锁定') : runtime.mode === 'plan' ? t('计划') : t('经济')
+  const chatHidden = chat && runtime.hideAiChat && !visible.system && !visible.error && !visible.busy
+  const text = !chat && runtime.hideAmounts ? ownedText.replace(/\d/g, '•') : ownedText
+  const modeLabel = runtime.locked ? t('已锁定') : runtime.mode === 'plan' ? t('计划') : runtime.mode === 'diet' ? t('饮食') : t('经济')
   const quickActions = async (): Promise<void> => {
     try {
       apply(await api.pet.context())
@@ -186,7 +181,7 @@ export function PetApp(): React.ReactElement {
   }
   return (
     <div
-      className={`pet-root ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''} ${runtime.hideAmounts ? 'hide-amounts' : ''} ${runtime.paused ? 'paused' : ''}`}
+      className={`pet-root ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''} ${runtime.paused ? 'paused' : ''}`}
       style={{ '--pet-size': `${size}px` } as React.CSSProperties}
     >
       {visible ? (
@@ -204,7 +199,7 @@ export function PetApp(): React.ReactElement {
             </button>
           </div>
           <p aria-live={visible.busy ? 'off' : 'polite'} className="pet-reply">
-            {chat && !visible.error ? `${name}：${text}` : text}
+            {chatHidden ? t('AI 内容已隐藏') : chat && !visible.error ? `${name}：${text}` : text}
           </p>
           {visible.truncated ? (
             <small>{t('回复过长，已截取显示；可以让桌宠继续说明。')}</small>
@@ -212,7 +207,7 @@ export function PetApp(): React.ReactElement {
           {chat ? (
             <>
               <label className="pet-chat-label">
-                <span>{t('对桌宠说')}</span>
+                <span>{t('对 {0} 说', { '0': name })}</span>
                 <textarea
                   ref={composer}
                   value={draft}
@@ -345,21 +340,12 @@ export function PetApp(): React.ReactElement {
               : t('点击或右键交流 · 拖动移动 · 更多操作打开菜单')
           }
         >
-          {showCustom ? (
-            <img
-              src={runtime.customImageUrl}
-              alt={name}
-              draggable={false}
-              onError={() => setFailedImage(runtime.customImageUrl || null)}
-            />
-          ) : (
-            <Mascot
-              variant={
-                runtime.settings.builtinId === 'custom' ? 'blue' : runtime.settings.builtinId
-              }
-              mood={runtime.locked ? 'sleepy' : 'happy'}
-            />
-          )}
+          <PetAvatar
+            variant={runtime.settings.builtinId}
+            imageUrl={runtime.locked ? undefined : runtime.customImageUrl}
+            name={name}
+            mood={runtime.locked ? 'sleepy' : 'happy'}
+          />
           <span className={`pet-mode-chip ${runtime.locked ? 'locked' : ''}`}>
             {runtime.locked ? modeLabel : `${name} · ${modeLabel}`}
           </span>

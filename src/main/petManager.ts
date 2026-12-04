@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { inspectPetImage, petImageDataUrl, PET_IMAGE_MAX_BYTES } from './petImage'
-import { petName } from '../shared/petChat'
+import { associatedPetCon, petName } from '../shared/petChat'
 import { stat, readFile, writeFile, rm } from 'node:fs/promises'
 import type {
   AppState,
@@ -338,9 +338,9 @@ export class PetManager {
     this.pushRuntime()
   }
 
-  setActiveMode(mode: 'economy' | 'plan'): void {
+  async setActiveMode(mode: PetSettings['activeMode']): Promise<void> {
     if (this.petSettings().activeMode === mode) return
-    void this.deps.updateSettings((settings) => {
+    await this.deps.updateSettings((settings) => {
       settings.pet.activeMode = mode
     })
     this.pushRuntime()
@@ -378,7 +378,7 @@ export class PetManager {
 
   runtime(): PetRuntime {
     const { systemPrompt: _prompt, customImage: _path, ...pet } = this.petSettings()
-    const hideAmounts = Boolean(this.deps.getState().settings.privacy?.hideAmounts)
+    const privacy = this.deps.getState().settings.privacy
     return {
       bubble: this.lastBubble,
       language: this.deps.getState().settings.language,
@@ -388,7 +388,8 @@ export class PetManager {
       loggedIn: this.deps.isLoggedIn(),
       locked: this.locked,
       paused: this.locked || !this.visible,
-      hideAmounts
+      hideAmounts: privacy.hideAmounts,
+      hideAiChat: privacy.hideAiChat
     }
   }
 
@@ -398,10 +399,10 @@ export class PetManager {
     const settings = state.settings
     const derived = buildDerived(state)
     const today = localDateKey()
-    const mode = settings.pet.mode === 'auto' ? settings.pet.activeMode : settings.pet.mode
+    const con = associatedPetCon(settings.pet)
     let bubble: PetBubble
 
-    if (mode === 'plan') {
+    if (con === 'plans') {
       const summary = derived.planSummary
       if (summary.todayDue === 0) {
         bubble = {
@@ -449,6 +450,15 @@ export class PetManager {
           autoHideMs: 10_000,
           tone: 'success'
         }
+      }
+    } else if (con === 'diet') {
+      bubble = {
+        id: bubbleId(),
+        title: t('饮食Con'),
+        text: t('看看食谱和美食信标，或聊聊今天吃什么。'),
+        actions: [{ id: 'open-main', label: t('饮食Con'), kind: 'open-main' }],
+        autoHideMs: 12_000,
+        tone: 'info'
       }
     } else {
       const hasTransactions = state.transactions.some((item) => item.date === today)
@@ -576,7 +586,7 @@ export class PetManager {
     }
     if (action.kind === 'open-main') {
       this.clearBubble()
-      this.deps.openMain({ page: 'economy' })
+      this.deps.openMain({ page: associatedPetCon(this.petSettings()) })
       return
     }
     if (action.kind === 'add-transaction') {
@@ -774,7 +784,6 @@ export class PetManager {
             click: () =>
               void this.updatePet((value) => {
                 value.mode = 'economy'
-                value.activeMode = 'economy'
               })
           },
           {
@@ -784,7 +793,6 @@ export class PetManager {
             click: () =>
               void this.updatePet((value) => {
                 value.mode = 'plan'
-                value.activeMode = 'plan'
               })
           }
         ]

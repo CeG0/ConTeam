@@ -1,4 +1,4 @@
-import { AmountScope, AmountEye, PrivateValue, PrivateRegion } from '../components/AmountPrivacy'
+import { PrivacyScope, PrivacyEye, PrivateValue, PrivateRegion } from '../components/Privacy'
 import { categoryLabel, savingsTypeLabel, savingsCategories } from '@shared/categories'
 import { t } from '@shared/i18n'
 import React, { useState } from 'react'
@@ -72,11 +72,11 @@ export function DetailsTab(): React.ReactElement {
       </div>
 
       <div className="details-summary">
-        <AmountScope>
+        <PrivacyScope scopeId="details:total">
           <div>
             <span>
               {t('总资产')}
-              <AmountEye label={t('总资产')} />
+              <PrivacyEye label={t('总资产')} />
             </span>
             <strong>
               {
@@ -88,12 +88,12 @@ export function DetailsTab(): React.ReactElement {
               }
             </strong>
           </div>
-        </AmountScope>
-        <AmountScope>
+        </PrivacyScope>
+        <PrivacyScope scopeId="details:savings">
           <div>
             <span>
               {t('储蓄')}
-              <AmountEye label={t('储蓄')} />
+              <PrivacyEye label={t('储蓄')} />
             </span>
             <strong>
               {
@@ -109,12 +109,12 @@ export function DetailsTab(): React.ReactElement {
               }
             </strong>
           </div>
-        </AmountScope>
-        <AmountScope>
+        </PrivacyScope>
+        <PrivacyScope scopeId="details:investment">
           <div>
             <span>
               {t('理财')}
-              <AmountEye label={t('理财')} />
+              <PrivacyEye label={t('理财')} />
             </span>
             <strong>
               {
@@ -130,12 +130,12 @@ export function DetailsTab(): React.ReactElement {
               }
             </strong>
           </div>
-        </AmountScope>
-        <AmountScope>
+        </PrivacyScope>
+        <PrivacyScope scopeId="details:realestate">
           <div>
             <span>
               {t('不动产')}
-              <AmountEye label={t('不动产')} />
+              <PrivacyEye label={t('不动产')} />
             </span>
             <strong>
               {
@@ -151,11 +151,11 @@ export function DetailsTab(): React.ReactElement {
               }
             </strong>
           </div>
-        </AmountScope>
+        </PrivacyScope>
       </div>
 
-      <AmountScope>
-        <Card title={t('储蓄类型分布')} actions={<AmountEye label={t('储蓄类型分布')} />}>
+      <PrivacyScope scopeId="details:savings-types">
+        <Card title={t('储蓄类型分布')} actions={<PrivacyEye label={t('储蓄类型分布')} />}>
           <ul className="detail-list">
             {savingsCategories(state.assets).map((row) => (
               <li key={row.category}>
@@ -171,7 +171,7 @@ export function DetailsTab(): React.ReactElement {
             ))}
           </ul>
         </Card>
-      </AmountScope>
+      </PrivacyScope>
       <div className="details-grid">
         <Card title={t('储蓄明细')} subtitle={t('{0} 项', { '0': savings.length })} flush>
           {savings.length === 0 ? (
@@ -181,7 +181,7 @@ export function DetailsTab(): React.ReactElement {
               {savings.map((asset) => {
                 const meta = asset.meta.kind === 'savings' ? asset.meta : null
                 return (
-                  <AmountScope key={asset.id}>
+                  <PrivacyScope key={asset.id} scopeId={`detailstab:asset:${asset.id}`}>
                     <li>
                       <div className="detail-main">
                         <strong>{asset.name}</strong>
@@ -192,7 +192,7 @@ export function DetailsTab(): React.ReactElement {
                         </span>
                       </div>
                       <div className="detail-side">
-                        <AmountEye label={asset.name} />
+                        <PrivacyEye label={asset.name} />
                         <strong>
                           {
                             <PrivateValue>
@@ -212,7 +212,7 @@ export function DetailsTab(): React.ReactElement {
                         </span>
                       </div>
                     </li>
-                  </AmountScope>
+                  </PrivacyScope>
                 )
               })}
             </ul>
@@ -228,7 +228,7 @@ export function DetailsTab(): React.ReactElement {
                 const meta = asset.meta.kind === 'investment' ? asset.meta : null
                 const change = meta?.quote?.changePct
                 return (
-                  <AmountScope key={asset.id}>
+                  <PrivacyScope key={asset.id} scopeId={`detailstab:asset:${asset.id}`}>
                     <li>
                       <div className="detail-main">
                         <strong>{asset.name}</strong>
@@ -260,7 +260,7 @@ export function DetailsTab(): React.ReactElement {
                         ) : null}
                       </div>
                       <div className="detail-side">
-                        <AmountEye label={asset.name} />
+                        <PrivacyEye label={asset.name} />
                         <strong>
                           {
                             <PrivateValue>
@@ -283,7 +283,7 @@ export function DetailsTab(): React.ReactElement {
                         </span>
                       </div>
                     </li>
-                  </AmountScope>
+                  </PrivacyScope>
                 )
               })}
             </ul>
@@ -298,14 +298,14 @@ export function DetailsTab(): React.ReactElement {
               {properties.map((asset) => {
                 const meta = asset.meta.kind === 'realestate' ? asset.meta : null
                 return (
-                  <AmountScope key={asset.id}>
+                  <PrivacyScope key={asset.id} scopeId={`detailstab:asset:${asset.id}`}>
                     <li>
                       <div className="detail-main">
                         <strong>{asset.name}</strong>
                         <span>{meta?.location || t('未填写位置')}</span>
                       </div>
                       <div className="detail-side">
-                        <AmountEye label={asset.name} />
+                        <PrivacyEye label={asset.name} />
                         <strong>
                           {
                             <PrivateValue>
@@ -325,14 +325,14 @@ export function DetailsTab(): React.ReactElement {
                         </span>
                       </div>
                     </li>
-                  </AmountScope>
+                  </PrivacyScope>
                 )
               })}
             </ul>
           )}
         </Card>
 
-        <AmountScope>
+        <PrivacyScope scopeId="analysis:details" setting="hideAiAnalysis">
           <Card
             title={
               <span className="analysis-title">
@@ -346,7 +346,7 @@ export function DetailsTab(): React.ReactElement {
             }
             actions={
               <>
-                <AmountEye label={t('AI 实时整理')} />
+                <PrivacyEye label={t('AI 实时整理')} />
                 {latest ? (
                   <Badge tone="info">
                     {latest.model === 'local' || latest.model === 'local-fallback'
@@ -358,7 +358,7 @@ export function DetailsTab(): React.ReactElement {
             }
           >
             {text ? (
-              <PrivateRegion className="analysis-text" text={text} />
+              <PrivateRegion className="analysis-text" hiddenText={t('AI 内容已隐藏')}>{text}</PrivateRegion>
             ) : (
               <p className="muted">{t('还没有实时整理结果。')}</p>
             )}
@@ -366,7 +366,7 @@ export function DetailsTab(): React.ReactElement {
               {t('明细中的数值由本地行情与资产数据计算；AI 只负责解释与提示。')}
             </p>
           </Card>
-        </AmountScope>
+        </PrivacyScope>
       </div>
     </div>
   )

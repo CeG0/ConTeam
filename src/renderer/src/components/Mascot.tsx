@@ -1,5 +1,23 @@
 import { t } from "@shared/i18n"
-import React from 'react'
+import React, { useState } from 'react'
+
+export function PetAvatar({
+  variant,
+  imageUrl,
+  name,
+  mood
+}: {
+  variant: string
+  imageUrl?: string
+  name: string
+  mood?: 'happy' | 'sleepy' | 'cheer'
+}): React.ReactElement {
+  const [failedImage, setFailedImage] = useState<string>()
+  if (variant === 'custom' && imageUrl && imageUrl !== failedImage) {
+    return <img className="mascot" src={imageUrl} alt={name} draggable={false} onError={() => setFailedImage(imageUrl)} />
+  }
+  return <Mascot variant={variant === 'custom' ? 'blue' : variant} mood={mood} />
+}
 
 const PALETTES: Record<string, { body: string; body2: string; accent: string; ear: string }> = {
   blue: { body: '#a9c0ff', body2: '#7f9cff', accent: '#5c78e8', ear: '#8ba7ff' },

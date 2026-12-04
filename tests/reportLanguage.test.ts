@@ -12,6 +12,7 @@ import type { StoreService } from '../src/main/store'
 import type { AiService } from '../src/main/ai'
 import { showSystemNotification } from '../src/main/notifications'
 import { setLanguage } from '../src/shared/i18n'
+import { APP_VERSION } from '../src/shared/version'
 import { testState } from './fixtures'
 import type { ReportOptions } from '../src/shared/reportTypes'
 
@@ -24,6 +25,7 @@ describe('language boundaries in native notifications and report caching', () =>
     const reports = new ReportService({ get: () => state } as StoreService, {} as AiService)
     const preview = await reports.prepare(options)
     expect(preview.ok).toBe(true)
+    expect(preview.html).toContain(`本报告由 ConTeam V${APP_VERSION} 在本地生成。`)
     state.settings.language = 'en-US'; setLanguage('en-US')
     const result = await reports.save(preview.token!)
     expect(result.ok).toBe(false)
