@@ -1,0 +1,244 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+const h = vi.hoisted(() => ({
+  dir: '',
+  windows: [] as any[],
+  area: { x: 0, y: 0, width: 1280, height: 800 },
+  dialog: vi.fn(),
+  menu: vi.fn(),
+  decode: vi.fn()
+}))
+vi.mock('electron', () => ({
+  app: { isPackaged: true, getAppPath: () => '/unused' },
+  dialog: { showOpenDialog: h.dialog },
+  nativeImage: { createFromBuffer: h.decode },
+  Menu: {
+    buildFromTemplate: (items: unknown) => {
+      h.menu(items)
+      return { popup: vi.fn() }
+    }
+  },
+  screen: {
+    getPrimaryDisplay: () => ({ workArea: h.area }),
+    getDisplayNearestPoint: () => ({ workArea: h.area }),
+    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+    on: vi.fn()
+  },
+  BrowserWindow: class {
+    destroyed = false
+    bounds: any
+    webContents = {
+      send: vi.fn(),
+      isDestroyed: () => false,
+      setWindowOpenHandler: vi.fn(),
+      on: vi.fn()
+    }
+    show = vi.fn()
+    focus = vi.fn()
+    showInactive = vi.fn()
+    hide = vi.fn()
+    setMenuBarVisibility = vi.fn()
+    setSkipTaskbar = vi.fn()
+    setAlwaysOnTop = vi.fn()
+    setIgnoreMouseEvents = vi.fn()
+    once = vi.fn()
+    on = vi.fn()
+    constructor(options: any) {
+      this.bounds = { width: options.width, height: options.height, x: options.x, y: options.y }
+      h.windows.push(this)
+    }
+    isDestroyed() {
+      return this.destroyed
+    }
+    destroy() {
+      this.destroyed = true
+    }
+    getBounds() {
+      return { ...this.bounds }
+    }
+    setBounds(value: any) {
+      Object.assign(this.bounds, value)
+    }
+    getPosition() {
+      return [this.bounds.x, this.bounds.y]
+    }
+    setPosition(x: number, y: number) {
+      Object.assign(this.bounds, { x, y })
+    }
+  }
+}))
+vi.mock('../src/main/paths', () => ({
+  paths: { petsDir: () => join(h.dir, 'pets') },
+  ensureDataDirs: async () => {
+    await mkdir(join(h.dir, 'pets'), { recursive: true })
+  },
+  resourcePath: () => '/unused/icon.png'
+}))
+vi.mock('../src/main/windows', () => ({ loadRoute: vi.fn() }))
+vi.mock('../src/main/notifications', () => ({ showSystemNotification: vi.fn() }))
+vi.mock('../src/main/security', () => ({ decryptSecret: () => '', maskSecret: () => '' }))
+import { PetManager } from '../src/main/petManager'
+import { inspectPetImage, petImageDataUrl } from '../src/main/petImage'
+import { testState } from './fixtures'
+import { setLanguage } from '../src/shared/i18n'
+let manager: PetManager,
+  state = testState(),
+  failedWrite = false
+beforeEach(async () => {
+  h.dir = await mkdtemp(join(process.cwd(), 'test-pet-runtime-'))
+  h.windows.length = 0
+  h.dialog.mockReset()
+  h.menu.mockClear()
+  h.decode.mockReset()
+  state = testState()
+  failedWrite = false
+  h.area = { x: 0, y: 0, width: 1280, height: 800 }
+  manager = new PetManager({
+    getState: () => state,
+    isLoggedIn: () => true,
+    updateSettings: async (fn) => {
+      if (failedWrite) throw new Error('disk full')
+      const next = structuredClone(state)
+      fn(next.settings)
+      state = next
+    },
+    refreshQuotes: async () => {},
+    openMain: vi.fn(),
+    quit: vi.fn(),
+    snoozeReminders: async () => {},
+    muteToday: async () => {}
+  })
+})
+afterEach(async () => {
+  manager.destroy()
+  await rm(h.dir, { recursive: true, force: true })
+  setLanguage('zh-CN')
+})
+
+describe('animated desktop companion assets', () => {
+  it.each(['gif', 'webp', 'png'])(
+    'preserves every byte/frame of an animated %s upload and runtime data URL',
+    async (extension) => {
+      const file = resolve(`tests/fixtures/pet-animated.${extension}`),
+        input = await readFile(file)
+      expect(inspectPetImage(input).animated).toBe(true)
+      h.dialog.mockResolvedValue({ canceled: false, filePaths: [file] })
+      const result = await manager.chooseImage()
+      expect(result.ok).toBe(true)
+      const saved = await readFile(state.settings.pet.customImage!)
+      expect(saved.equals(input)).toBe(true)
+      expect(Buffer.from(result.imageUrl!.split(',')[1], 'base64').equals(input)).toBe(true)
+      expect(h.decode).not.toHaveBeenCalled()
+      expect(state.settings.pet.builtinId).toBe('custom')
+    }
+  )
+  it('retains the existing static image path while resizing portrait images in both dimensions', async () => {
+    const png = await readFile(resolve('tests/fixtures/pet-static.png')),
+      resize = vi.fn()
+    resize.mockReturnValue({ toPNG: () => png })
+    h.decode.mockReturnValue({
+      isEmpty: () => false,
+      getSize: () => ({ width: 1000, height: 2000 }),
+      resize
+    })
+    h.dialog.mockResolvedValue({
+      canceled: false,
+      filePaths: [resolve('tests/fixtures/pet-static.png')]
+    })
+    expect((await manager.chooseImage()).ok).toBe(true)
+    expect(resize).toHaveBeenCalledWith({ width: 256, height: 512, quality: 'best' })
+  })
+  it('rejects corrupt containers and oversized data before changing settings', () => {
+    const before = structuredClone(state.settings.pet)
+    for (const bytes of [
+      Buffer.from('GIF89a'),
+      Buffer.from('<html>bad</html>'),
+      Buffer.alloc(10 * 1024 * 1024 + 1)
+    ])
+      expect(() => inspectPetImage(bytes)).toThrow()
+    expect(state.settings.pet).toEqual(before)
+  })
+  it('does not commit a new avatar when persistence fails', async () => {
+    failedWrite = true
+    h.dialog.mockResolvedValue({
+      canceled: false,
+      filePaths: [resolve('tests/fixtures/pet-animated.gif')]
+    })
+    expect(await manager.chooseImage()).toMatchObject({ ok: false, error: 'disk full' })
+    expect(state.settings.pet.customImage).toBeUndefined()
+  })
+  it('returns the real GIF mime type and rejects a truncated image', async () => {
+    const gif = await readFile(resolve('tests/fixtures/pet-animated.gif'))
+    expect(petImageDataUrl(gif)).toMatch(/^data:image\/gif;base64,/)
+    expect(() => inspectPetImage(gif.subarray(0, gif.length - 2))).toThrow()
+  })
+})
+
+describe('companion chat window and quick actions', () => {
+  it('adds AI chat and the original native-menu path to the action bubble', () => {
+    const runtime = manager.context()
+    expect(runtime.bubble?.actions.map((a) => a.kind)).toContain('ai-chat')
+    expect(runtime.bubble?.actions.map((a) => a.kind)).toContain('context-menu')
+  })
+  it('expands chat without moving the avatar off screen and focuses the input window', () => {
+    manager.show()
+    const window = h.windows[0],
+      bottom = window.bounds.y + window.bounds.height
+    manager.openChat()
+    expect(window.bounds.height).toBe(640)
+    expect(window.bounds.y + window.bounds.height).toBe(bottom)
+    expect(window.focus).toHaveBeenCalled()
+    expect(manager.runtime().bubble?.kind).toBe('chat')
+    const reply = manager.runtime().bubble
+    manager.sendBubble({ id: 'reminder', text: 'Reminder', actions: [] })
+    expect(manager.runtime().bubble).toEqual(reply)
+    manager.clearBubble()
+    expect(window.bounds.height).toBe(450)
+  })
+  it('persists the normal-window anchor after dragging an expanded chat', async () => {
+    manager.show()
+    manager.openChat()
+    const window = h.windows[0]
+    window.setPosition(50, 100)
+    await manager.dragEnd()
+    expect(state.settings.pet.y).toBe(290)
+    manager.clearBubble()
+    expect(window.bounds.y).toBe(state.settings.pet.y)
+  })
+  it('does not save an avatar chosen from a dialog after the app has locked', async () => {
+    let finish!: (value: any) => void
+    h.dialog.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const pending = manager.chooseImage()
+    manager.setLocked(true)
+    finish({ canceled: false, filePaths: [resolve('tests/fixtures/pet-animated.gif')] })
+    expect((await pending).ok).toBe(false)
+    expect(state.settings.pet.customImage).toBeUndefined()
+  })
+  it('cancels on close, hide, and lock and does not expose prompt/image while locked', async () => {
+    state.settings.pet.name = 'Private name'
+    state.settings.pet.systemPrompt = 'Private instructions'
+    const cancel = vi.fn()
+    manager.setChatLifecycle({ cancel, settingsChanged: vi.fn() })
+    manager.show()
+    manager.openChat()
+    manager.clearBubble()
+    manager.openChat()
+    manager.hide()
+    manager.openChat()
+    manager.setLocked(true)
+    expect(cancel.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(manager.runtime().bubble).toBeNull()
+    expect(manager.runtime().settings.name).toBe('')
+    expect(manager.runtime().settings).not.toHaveProperty('systemPrompt')
+    expect(manager.runtime().customImageUrl).toBeUndefined()
+    h.dialog.mockClear()
+    expect((await manager.chooseImage()).ok).toBe(false)
+    expect(h.dialog).not.toHaveBeenCalled()
+  })
+})

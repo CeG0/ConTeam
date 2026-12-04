@@ -1,3 +1,4 @@
+import { normalizePetChat, PET_NAME_LIMIT, PET_PROMPT_LIMIT } from '../shared/petChat'
 import { t } from "../shared/i18n"
 import { copyFile, rename } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -45,6 +46,9 @@ function mergeSettings(
     reminders: { ...base.reminders, ...(raw.reminders || {}) },
     privacy: { ...base.privacy, ...(raw.privacy || {}) }
   }
+  merged.pet.name = typeof merged.pet.name === 'string' ? merged.pet.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, PET_NAME_LIMIT) : ''
+  merged.pet.systemPrompt = typeof merged.pet.systemPrompt === 'string' ? merged.pet.systemPrompt.trim().slice(0, PET_PROMPT_LIMIT) : ''
+  merged.pet.shareContext = merged.pet.shareContext === true
   merged.version = SCHEMA_VERSION
   merged.language = normalizeLanguage(raw.language)
   if (merged.displayCurrency === 'CUSTOM' && !merged.customCurrency) {
@@ -180,6 +184,7 @@ function normalizeState(raw: Partial<PersistedData> | null): AppState {
       ? raw.analyses.filter((item) => item && item.id)
       : [],
     chat: normalizeChatMessages(raw.chat),
+    petChat: normalizePetChat(raw.petChat),
     chatArchives: normalizeChatArchives(raw.chatArchives),
     aiMemories: normalizeMemories(raw.aiMemories),
     diet: normalizeDiet(raw.diet),

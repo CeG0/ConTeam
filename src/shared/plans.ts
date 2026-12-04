@@ -1,4 +1,4 @@
-import { t, getLanguage, weekdayLabel } from "./i18n"
+import { t, getLanguage, weekdayLabel } from './i18n'
 import type {
   Checkin,
   Plan,
@@ -219,17 +219,40 @@ export interface PlanProgress {
   rate: number
 }
 
-export function planProgress(plan: Plan, checkins: Checkin[], today: string): PlanProgress {
-  let end = plan.endDate && plan.endDate < today ? plan.endDate : today
-  if (plan.cancelledFrom && plan.cancelledFrom <= end) {
-    end = addDays(plan.cancelledFrom, -1)
+/** Count a schedule without the old 2,000-date enumeration limit. */
+export function countPlanOccurrences(plan: Plan, from: string, to: string): number {
+  if (plan.archived || !isValidDateStr(from) || !isValidDateStr(to)) return 0
+  const start = from > plan.startDate ? from : plan.startDate
+  let end = plan.endDate && plan.endDate < to ? plan.endDate : to
+  if (plan.cancelledFrom && plan.cancelledFrom <= end) end = addDays(plan.cancelledFrom, -1)
+  if (start > end) return 0
+  const span = diffDays(end, start) + 1
+  if (plan.frequency.type === 'once')
+    return plan.startDate >= start && plan.startDate <= end ? 1 : 0
+  if (plan.frequency.type === 'daily') return span
+  if (plan.frequency.type === 'weekly') {
+    const days = [
+      ...new Set(plan.frequency.weekdays?.length ? plan.frequency.weekdays : [1])
+    ].filter((d) => d >= 1 && d <= 7)
+    return days.reduce((sum, day) => {
+      const offset = (day - weekdayIso(start) + 7) % 7
+      return sum + (offset < span ? Math.floor((span - 1 - offset) / 7) + 1 : 0)
+    }, 0)
   }
-  if (plan.startDate > end) return { total: 0, done: 0, rate: 0 }
-  const dates = planOccurrenceDates(plan, plan.startDate, end)
-  const map = buildOccurrenceMap(checkins)
-  const due = dates.filter((date) => recordStatus(map.get(checkinKey(plan.id, date))) !== 'cancelled')
-  const done = due.filter((date) => isDoneRecord(map.get(checkinKey(plan.id, date)))).length
-  return { total: due.length, done, rate: due.length ? done / due.length : 0 }
+  const interval = Math.max(1, Math.floor(plan.frequency.intervalDays || 1))
+  const offset = (interval - (diffDays(start, plan.startDate) % interval)) % interval
+  return offset < span ? Math.floor((span - 1 - offset) / interval) + 1 : 0
+}
+
+export function planProgress(plan: Plan, checkins: Checkin[], today: string): PlanProgress {
+  let total = countPlanOccurrences(plan, plan.startDate, today),
+    done = 0
+  for (const record of buildOccurrenceMap(checkins).values()) {
+    if (record.planId !== plan.id || record.date > today || !occursOn(plan, record.date)) continue
+    if (recordStatus(record) === 'cancelled') total -= 1
+    else if (isDoneRecord(record)) done += 1
+  }
+  return { total, done, rate: total ? done / total : 0 }
 }
 
 /**
@@ -333,7 +356,7 @@ export function overdueItems(
     items.push(makeItem(plan, record.date, record.postponedTo, 'pending', record))
   }
 
-  return sortItems(items).slice(0, 40)
+  return sortItems(items)
 }
 
 export function recentMissedItems(
@@ -402,13 +425,7 @@ export function buildPlanSummary(plans: Plan[], checkins: Checkin[], today: stri
       .map((record) => {
         const plan = active.find((entry) => entry.id === record.planId)
         if (!plan) return null
-        return makeItem(
-          plan,
-          record.date,
-          record.postponedTo || record.date,
-          'done',
-          record
-        )
+        return makeItem(plan, record.date, record.postponedTo || record.date, 'done', record)
       })
       .filter((item): item is PlanCheckItem => Boolean(item))
   )
@@ -432,9 +449,7 @@ export function buildPlanSummary(plans: Plan[], checkins: Checkin[], today: stri
       if (!occursOn(plan, date)) return false
       return recordStatus(map.get(checkinKey(plan.id, date))) !== 'cancelled'
     })
-    const done = due.filter((plan) =>
-      isDoneRecord(map.get(checkinKey(plan.id, date)))
-    ).length
+    const done = due.filter((plan) => isDoneRecord(map.get(checkinKey(plan.id, date)))).length
     week.push({ date, due: due.length, done })
   }
 
@@ -455,21 +470,21 @@ export function buildPlanSummary(plans: Plan[], checkins: Checkin[], today: stri
 }
 
 export function frequencyLabel(freq: PlanFrequency): string {
-  if (freq.type === 'once') return t("仅一次")
-  if (freq.type === 'daily') return t("每天")
+  if (freq.type === 'once') return t('仅一次')
+  if (freq.type === 'daily') return t('每天')
   if (freq.type === 'weekly') {
     const days = (freq.weekdays && freq.weekdays.length ? freq.weekdays : [1])
       .slice()
       .sort((a, b) => a - b)
       .map((day) => weekdayLabel(day === 7 ? 0 : day))
       .join(getLanguage().startsWith('zh') ? '、' : ', ')
-    return t("每{0}", {"0": days})
+    return t('每{0}', { '0': days })
   }
-  return t("每 {0} 天", {"0": Math.max(1, Math.floor(freq.intervalDays || 1))})
+  return t('每 {0} 天', { '0': Math.max(1, Math.floor(freq.intervalDays || 1)) })
 }
 
 export function planKindLabel(kind: Plan['kind']): string {
-  return kind === 'long' ? t("长期计划") : t("日计划")
+  return kind === 'long' ? t('长期计划') : t('日计划')
 }
 
 export function isTimeString(value: string): boolean {

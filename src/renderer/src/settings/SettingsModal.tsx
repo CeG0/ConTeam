@@ -1,8 +1,10 @@
+import { petName, petSettingText } from '@shared/petChat'
+import type { AiPreviewResult } from '@shared/api'
 import { t } from "@shared/i18n"
 import { CON_KINDS, CON_LABELS } from '@shared/memory'
 import { MemorySettings } from './MemorySettings'
 import { LANGUAGES, type AppLanguage } from '@shared/i18n'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import {
   Bell,
   Cat,
@@ -42,6 +44,7 @@ import {
   Segmented,
   SelectInput,
   TextInput,
+  TextArea,
   Toggle
 } from '../components/ui'
 import { Mascot } from '../components/Mascot'
@@ -1107,6 +1110,13 @@ function PetTab({
   const setState = useApp((store) => store.setState)
   const [imageUrl, setImageUrl] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
+  const [name, setName] = useState(state?.settings.pet.name || ''), [prompt, setPrompt] = useState(state?.settings.pet.systemPrompt || '')
+  const [saving, setSaving] = useState(false), [preview, setPreview] = useState<AiPreviewResult | null>(null), [imageFailed, setImageFailed] = useState(false)
+  useEffect(() => { setName(state?.settings.pet.name || ''); setPrompt(state?.settings.pet.systemPrompt || ''); setPreview(null) }, [state?.settings.pet.name, state?.settings.pet.systemPrompt])
+  const previewKey = JSON.stringify([state?.settings.pet, state?.settings.language, state?.settings.ai.dataScope, state?.settings.ai.memory.dataAccess])
+  const previewRef = useRef(previewKey); previewRef.current = previewKey
+  useEffect(() => setPreview(null), [previewKey])
+  useEffect(() => setImageFailed(false), [imageUrl])
 
   useEffect(() => {
     void api.pet
@@ -1118,12 +1128,14 @@ function PetTab({
   if (!state) return <div />
   const pet = state.settings.pet
 
-  const update = async (partial: Partial<typeof pet>): Promise<void> => {
+  const update = async (partial: Partial<typeof pet>): Promise<boolean> => {
     try {
       const next = await api.pet.update(partial)
       setState(next)
+      return true
     } catch (error) {
       showToast(errorText(error), 'error')
+      return false
     }
   }
 
@@ -1144,12 +1156,20 @@ function PetTab({
     }
   }
 
+  const savePersona = async (): Promise<void> => {
+    setSaving(true)
+    try {
+      const values = { name: petSettingText(name, 'name'), systemPrompt: petSettingText(prompt, 'systemPrompt') }
+      if (await update(values)) showToast(t('桌宠设定已保存'), 'success')
+    } catch (error) { showToast(errorText(error), 'error') } finally { setSaving(false) }
+  }
+  const showPreview = async (): Promise<void> => { try { const key = previewRef.current; const result = await api.pet.chatPreview(); if (key === previewRef.current) setPreview(result) } catch (error) { showToast(errorText(error), 'error') } }
   return (
     <div className="settings-section">
       <div className="settings-block pet-preview-block">
         <div className="pet-preview">
-          {pet.builtinId === 'custom' && imageUrl ? (
-            <img src={imageUrl} alt={t("自定义桌宠")} />
+          {pet.builtinId === 'custom' && imageUrl && !imageFailed ? (
+            <img src={imageUrl} alt={t("自定义桌宠")} onError={() => setImageFailed(true)} />
           ) : (
             <Mascot
               variant={pet.builtinId === 'custom' ? 'blue' : pet.builtinId}
@@ -1159,7 +1179,7 @@ function PetTab({
         <div>
           <h3>{t("桌宠形象")}</h3>
           <p className="muted">
-            {t("内置六款形象，也可以上传自己的 PNG/JPG/WebP（≤10MB）。")}</p>
+            {t("支持 PNG/JPG/GIF/WebP/APNG（≤10MB）；GIF、动态 WebP 和 APNG 保留动画，宽高需在 2048 像素以内。")}</p>
           <div className="pet-choices">
             {BUILTIN_PETS.map((item) => (
               <button
@@ -1183,6 +1203,16 @@ function PetTab({
         </div>
       </div>
 
+      <div className="settings-block pet-persona-settings">
+        <h3>{t('名字与对话设定')}</h3>
+        <Field label={t('桌宠名称')} hint={t('最多 24 个字符；留空使用当前形象的默认名称。')}><TextInput value={name} onChange={setName} maxLength={24} placeholder={petName({ ...pet, name: '' })} /></Field>
+        <Field label={t('桌宠前置提示词')} hint={t('为桌宠设定性格、称呼和聊天风格，最多 4000 个字符；留空使用默认陪伴设定。')}><TextArea value={prompt} onChange={setPrompt} rows={5} maxLength={4000} placeholder={t('例如：温柔耐心，称呼我为朋友，回复简短自然。')} /></Field>
+        <div className="button-row"><Button loading={saving} onClick={() => void savePersona()}>{t('保存桌宠设定')}</Button><Button variant="ghost" onClick={() => { setName(''); setPrompt('') }}>{t('恢复默认草稿')}</Button></div>
+        <div className="settings-row"><div><strong>{t('向桌宠提供当前 Con 数据')}</strong><p>{t('默认关闭。开启后仅提供当前经济或计划模式已授权的数据，仍遵守隐私与数据设置。')}</p></div><Toggle ariaLabel={t('向桌宠提供当前 Con 数据')} checked={pet.shareContext} onChange={(value) => void update({ shareContext: value })} /></div>
+        <p className="form-tip">{t('桌宠使用已配置的 AI 接口，发送前需确认 AI 数据范围。对话记录与三个 Con 分开，聊天历史开关仍然生效。')}</p>
+        <Button variant="secondary" onClick={() => void showPreview()}>{t('预览桌宠发送内容')}</Button>
+        {preview ? <div className="ai-preview"><p>{t('仅预览已保存的设定；未保存的草稿不会发送。')}</p><p>{t('附带历史消息：{0} 条', { '0': preview.historyCount })}</p>{preview.warnings.map((warning) => <p key={warning}>{warning}</p>)}<pre>{preview.systemPrompt}</pre><Button variant="ghost" onClick={() => setPreview(null)}>{t('关闭预览')}</Button></div> : null}
+      </div>
       <div className="settings-block">
         <h3>{t("显示与行为")}</h3>
         <div className="settings-row">

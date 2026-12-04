@@ -121,6 +121,9 @@ export interface PublicAiSettings {
 }
 
 export interface PetSettings {
+  name: string
+  systemPrompt: string
+  shareContext: boolean
   enabled: boolean
   builtinId: string
   customImage?: string
@@ -379,6 +382,7 @@ export interface BackupEntry {
 }
 
 export interface AppState {
+  petChat: ChatMessage[]
   settings: Settings
   assets: Asset[]
   transactions: Transaction[]
@@ -559,6 +563,9 @@ export type PetActionKind =
   | 'snooze'
   | 'mute-today'
   | 'dismiss'
+  | 'ai-chat'
+  | 'context-menu'
+  | 'open-settings'
 
 export interface PetAction {
   id: string
@@ -568,6 +575,11 @@ export interface PetAction {
 }
 
 export interface PetBubble {
+  kind?: 'chat'
+  system?: boolean
+  busy?: boolean
+  error?: boolean
+  truncated?: boolean
   id: string
   title?: string
   text: string
@@ -580,7 +592,7 @@ export interface PetRuntime {
   language: AppLanguage
   bubble: PetBubble | null
   mode: 'economy' | 'plan'
-  settings: PetSettings
+  settings: Omit<PetSettings, 'systemPrompt' | 'customImage'>
   customImageUrl?: string
   loggedIn: boolean
   locked: boolean

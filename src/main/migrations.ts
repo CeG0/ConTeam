@@ -1,3 +1,4 @@
+import { normalizePetChat } from '../shared/petChat'
 import { t } from "../shared/i18n"
 import type { AppState, Checkin, PersistedData } from '../shared/types'
 import { localDateKey } from '../shared/plans'
@@ -75,6 +76,7 @@ export function migratePersistedData(raw: unknown): MigrationResult {
   const data: Partial<PersistedData> = {
     ...input,
     schemaVersion: SCHEMA_VERSION,
+    petChat: normalizePetChat(input.petChat),
     settings: settings as PersistedData['settings'] | undefined,
     plans,
     checkins,

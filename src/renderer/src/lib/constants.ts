@@ -17,10 +17,7 @@ export const ASSET_TYPE_LABELS: Record<string, string> = {
   get investment() { return t("理财") }
 }
 
-export const SAVINGS_TYPES = ['活期', '定期', '大额存单', '通知存款', '结构性存款', '其他']
-
-export const EXPENSE_CATEGORIES = ['餐饮', '交通', '购物', '居住', '娱乐', '医疗', '教育', '人情', '其他']
-export const INCOME_CATEGORIES = ['工资', '奖金', '理财收益', '兼职', '红包', '其他']
+export { SAVINGS_TYPES, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@shared/categories'
 
 export const AI_MODEL_PRESETS = [
   { value: 'deepseek-chat', label: 'DeepSeek · deepseek-chat' },

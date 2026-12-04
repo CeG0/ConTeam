@@ -1,0 +1,16 @@
+.pet-chat-bubble { display:flex; flex-direction:column; flex-shrink:1; min-height:0; max-height:calc(100vh - var(--pet-size, 190px) - 30px); overflow:auto; }
+.pet-chat-bubble .pet-reply { max-height:210px; min-height:24px; flex-shrink:1; overflow:auto; overflow-wrap:anywhere; user-select:text; }
+.pet-chat-label { display:flex; flex-direction:column; gap:4px; font-size:11px; margin:5px 0; }
+.pet-chat-label textarea { width:100%; min-height:42px; max-height:90px; resize:vertical; border:1px solid var(--line-strong); background:var(--panel-soft); color:var(--text); border-radius:8px; padding:7px; font:12px/1.5 var(--font); user-select:text; }
+.pet-chat-label textarea:focus { outline:2px solid var(--primary-soft); border-color:var(--primary); }
+.pet-chat-tools { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.pet-chat-tools button, .pet-chat-error button, .pet-inline-cancel { display:inline-flex; align-items:center; gap:4px; padding:5px 8px; border:1px solid var(--line); background:var(--primary-soft); color:var(--primary); border-radius:7px; cursor:pointer; font-size:11px; }
+.pet-chat-tools button:disabled { opacity:.45; cursor:default; }
+.pet-chat-bubble small { display:block; font-size:10px; color:var(--muted); margin-top:6px; line-height:1.5; }
+.pet-chat-error { font-size:11px; line-height:1.5; color:var(--red); overflow-wrap:anywhere; margin-top:5px; }
+.pet-persona-settings .field { margin-bottom:14px; }
+.pet-persona-settings .ai-preview pre { max-height:250px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-height:520px){ .pet-chat-hint { display:none!important; } .pet-chat-bubble .pet-reply { max-height:70px; } }
+
+.pet-mode-chip { max-width:calc(var(--pet-size,190px) - 12px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pet-bubble-head strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

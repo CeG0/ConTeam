@@ -1,6 +1,6 @@
 {
   "name": "conteam",
-  "version": "1.4.2",
+  "version": "1.4.4",
   "description": "Consultant Team (ConTeam) - local finance and plan desktop assistant",
   "main": "out/main/index.js",
   "author": "ConTeam",
@@ -34,6 +34,7 @@
     "electron-vite": "^6.0.0",
     "happy-dom": "21.0.4",
     "husky": "^9.1.7",
+    "image-size": "2.0.2",
     "lucide-react": "^1.82.0",
     "opencc-js": "1.4.2",
     "png-to-ico": "^3.0.2",

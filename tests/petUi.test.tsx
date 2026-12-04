@@ -1,0 +1,309 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+const h = vi.hoisted(() => ({
+  value: null as any,
+  runtimeListener: null as any,
+  bubbleListener: null as any,
+  api: {
+    app: { version: vi.fn(), openMain: vi.fn() },
+    pet: {
+      runtime: vi.fn(),
+      context: vi.fn(),
+      contextMenu: vi.fn(),
+      action: vi.fn(),
+      clearBubble: vi.fn(),
+      chatSend: vi.fn(),
+      chatCancel: vi.fn(),
+      chatClear: vi.fn(),
+      chatPreview: vi.fn(),
+      update: vi.fn(),
+      chooseImage: vi.fn(),
+      setIgnore: vi.fn(),
+      dragStart: vi.fn(),
+      dragMove: vi.fn(),
+      dragEnd: vi.fn()
+    },
+    events: { onPetRuntime: vi.fn(), onPetBubble: vi.fn() }
+  }
+}))
+vi.mock('../src/renderer/src/lib/api', () => ({ api: h.api, errorText: (e: Error) => e.message }))
+vi.mock('../src/renderer/src/components/Mascot', () => ({
+  Mascot: () => <div data-testid="builtin-avatar" />
+}))
+vi.mock('../src/main/security', () => ({ decryptSecret: () => '', maskSecret: () => '' }))
+import { PetApp } from '../src/renderer/src/pet/PetApp'
+import { SettingsModal } from '../src/renderer/src/settings/SettingsModal'
+import { useApp } from '../src/renderer/src/lib/store'
+import { testState, testSettings } from './fixtures'
+import { buildDerived } from '../src/main/portfolio'
+import { setLanguage, t, type AppLanguage } from '../src/shared/i18n'
+import type { PetRuntime, PublicState } from '../src/shared/types'
+function emit(bubble: any): void {
+  h.value = { ...h.value, bubble }
+  act(() => h.runtimeListener?.(h.value))
+}
+function setup(language: AppLanguage = 'zh-CN'): PublicState {
+  const state = testState()
+  state.settings = testSettings({ language }) as any
+  state.settings.pet.name = 'Mimi'
+  state.settings.pet.builtinId = 'custom'
+  const value: PublicState = {
+    ...state,
+    username: 'User',
+    settings: state.settings as any,
+    derived: buildDerived(state)
+  }
+  useApp.setState({ state: value, modal: null, toast: null })
+  setLanguage(language)
+  const { systemPrompt, customImage, ...settings } = state.settings.pet
+  h.value = {
+    language,
+    mode: 'economy',
+    settings,
+    loggedIn: true,
+    locked: false,
+    paused: false,
+    hideAmounts: false,
+    customImageUrl: 'data:image/gif;base64,R0lGODlh',
+    bubble: null
+  } satisfies PetRuntime
+  h.api.app.version.mockResolvedValue('1.4.4')
+  h.api.pet.runtime.mockImplementation(async () => h.value)
+  h.api.events.onPetRuntime.mockImplementation((callback) => {
+    h.runtimeListener = callback
+    return () => {
+      h.runtimeListener = null
+    }
+  })
+  h.api.events.onPetBubble.mockImplementation((callback) => {
+    h.bubbleListener = callback
+    return () => {
+      h.bubbleListener = null
+    }
+  })
+  h.api.pet.context.mockImplementation(async () => ({
+    ...h.value,
+    bubble: {
+      id: 'quick',
+      text: t('有什么想聊的吗？我在这里陪你。'),
+      actions: [
+        { id: 'chat', kind: 'ai-chat', label: t('AI 对话') },
+        { id: 'menu', kind: 'context-menu', label: t('更多操作') }
+      ]
+    }
+  }))
+  h.api.pet.action.mockImplementation(async (action) => {
+    if (action.kind === 'ai-chat') emit({ id: 'chat', kind: 'chat', text: 'Welcome', actions: [] })
+  })
+  h.api.pet.clearBubble.mockImplementation(async () => emit(null))
+  h.api.pet.chatCancel.mockImplementation(async () =>
+    emit({ id: 'chat', kind: 'chat', text: t('已停止生成'), system: true, actions: [] })
+  )
+  h.api.pet.chatClear.mockImplementation(async () =>
+    emit({
+      id: 'chat',
+      kind: 'chat',
+      text: t('桌宠对话已清空，开始新的聊天吧。'),
+      system: true,
+      actions: []
+    })
+  )
+  h.api.pet.chatPreview.mockResolvedValue({
+    systemPrompt: 'SAVED PERSONA',
+    historyCount: 0,
+    scope: state.settings.ai.dataScope,
+    warnings: []
+  })
+  h.api.pet.update.mockImplementation(async (partial) => {
+    const current = useApp.getState().state!
+    return {
+      ...current,
+      settings: { ...current.settings, pet: { ...current.settings.pet, ...partial } }
+    }
+  })
+  return value
+}
+async function chat(): Promise<void> {
+  render(<PetApp />)
+  await screen.findByAltText('Mimi')
+  fireEvent.contextMenu(screen.getByTitle(t('点击或右键交流 · 拖动移动 · 更多操作打开菜单')))
+  fireEvent.click(await screen.findByRole('button', { name: t('AI 对话') }))
+  await screen.findByLabelText(t('对桌宠说'))
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.runtimeListener = null
+  h.bubbleListener = null
+})
+afterEach(() => {
+  cleanup()
+  setLanguage('zh-CN')
+})
+
+describe('companion bubble interactions', () => {
+  it('keeps the animated data URL and opens AI chat from the right-click bubble', async () => {
+    setup()
+    await chat()
+    expect(screen.getByAltText('Mimi').getAttribute('src')).toMatch(/^data:image\/gif/)
+    expect(h.api.pet.context).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Mimi：Welcome')).toBeTruthy()
+  })
+  it('sends user input and shows an AI reply using the custom name', async () => {
+    setup()
+    h.api.pet.chatSend.mockImplementation(async () => {
+      emit({ id: 'answer', kind: 'chat', text: 'Here with you.', actions: [] })
+      return { ok: true }
+    })
+    await chat()
+    fireEvent.change(screen.getByLabelText('对桌宠说'), { target: { value: '  Hello  ' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(h.api.pet.chatSend).toHaveBeenCalledWith('Hello'))
+    expect(await screen.findByText('Mimi：Here with you.')).toBeTruthy()
+    await waitFor(() =>
+      expect((screen.getByLabelText('对桌宠说') as HTMLTextAreaElement).value).toBe('')
+    )
+  })
+  it('preserves a new draft typed while an older reply is pending', async () => {
+    setup()
+    let finish!: (value: { ok: boolean }) => void
+    h.api.pet.chatSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    await chat()
+    const input = screen.getByLabelText('对桌宠说')
+    fireEvent.change(input, { target: { value: 'First' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    fireEvent.change(input, { target: { value: 'Next draft' } })
+    await act(async () => finish({ ok: true }))
+    expect((input as HTMLTextAreaElement).value).toBe('Next draft')
+  })
+  it('closing cancels the request and a late promise does not reopen the bubble', async () => {
+    setup()
+    let finish!: (value: { ok: boolean }) => void
+    h.api.pet.chatSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    await chat()
+    fireEvent.change(screen.getByLabelText('对桌宠说'), { target: { value: 'Hello' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(h.api.pet.clearBubble).toHaveBeenCalled()
+    await act(async () => finish({ ok: true }))
+    expect(screen.queryByLabelText('对桌宠说')).toBeNull()
+  })
+  it('requires confirmation before clearing and offers cancellation while sending', async () => {
+    setup()
+    h.api.pet.chatSend.mockReturnValue(new Promise(() => {}))
+    await chat()
+    fireEvent.change(screen.getByLabelText('对桌宠说'), { target: { value: 'Hello' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    fireEvent.click(screen.getByRole('button', { name: '停止生成' }))
+    await waitFor(() => expect(h.api.pet.chatCancel).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: '清空对话' }))
+    expect(h.api.pet.chatClear).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '确认清空桌宠对话' }))
+    await waitFor(() => expect(h.api.pet.chatClear).toHaveBeenCalledTimes(1))
+  })
+  it('does not send on Shift+Enter or IME composition and masks replies when amounts are hidden', async () => {
+    setup()
+    h.api.pet.chatSend.mockResolvedValue({ ok: true })
+    await chat()
+    const input = screen.getByLabelText('对桌宠说')
+    fireEvent.change(input, { target: { value: 'Hello' } })
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(h.api.pet.chatSend).not.toHaveBeenCalled()
+    act(() =>
+      h.runtimeListener({
+        ...h.value,
+        hideAmounts: true,
+        bubble: { id: 'a', kind: 'chat', text: 'Balance 12345', actions: [] }
+      })
+    )
+    expect(screen.getByText('Mimi：Balance •••••')).toBeTruthy()
+    act(() => h.runtimeListener({ ...h.value, locked: true }))
+    expect(screen.queryByLabelText('对桌宠说')).toBeNull()
+    expect(document.body.textContent).not.toContain('Balance')
+  })
+  it('does not let a late startup runtime overwrite a newer locked state', async () => {
+    setup()
+    const original = h.value
+    let finish!: (value: PetRuntime) => void
+    h.api.pet.runtime.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    render(<PetApp />)
+    act(() => h.runtimeListener({ ...original, locked: true, customImageUrl: undefined }))
+    await act(async () => finish(original))
+    expect(screen.queryByAltText('Mimi')).toBeNull()
+    expect(screen.getByText('已锁定')).toBeTruthy()
+  })
+  it('falls back to the built-in avatar when a custom image cannot be displayed', async () => {
+    setup()
+    render(<PetApp />)
+    const image = await screen.findByAltText('Mimi')
+    fireEvent.error(image)
+    expect(screen.getByTestId('builtin-avatar')).toBeTruthy()
+  })
+  it('preserves AI-authored text even when it equals an application translation key', async () => {
+    setup('en-US')
+    await chat()
+    emit({ id: 'answer', kind: 'chat', text: '设置', actions: [] })
+    expect(screen.getByText('Mimi：设置')).toBeTruthy()
+  })
+})
+
+describe('companion settings and languages', () => {
+  it('saves names/prompts, preserves a draft on privacy toggles, and previews saved data only', async () => {
+    setup()
+    render(<SettingsModal initialTab="pet" onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^桌宠名称/), { target: { value: 'New name' } })
+    fireEvent.change(screen.getByLabelText(/^桌宠前置提示词/), { target: { value: 'Be gentle.' } })
+    fireEvent.click(screen.getByRole('button', { name: '向桌宠提供当前 Con 数据' }))
+    await waitFor(() => expect(h.api.pet.update).toHaveBeenCalledWith({ shareContext: true }))
+    expect((screen.getByLabelText(/^桌宠名称/) as HTMLInputElement).value).toBe('New name')
+    fireEvent.click(screen.getByRole('button', { name: '预览桌宠发送内容' }))
+    expect(await screen.findByText('SAVED PERSONA')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '保存桌宠设定' }))
+    await waitFor(() =>
+      expect(h.api.pet.update).toHaveBeenCalledWith({
+        name: 'New name',
+        systemPrompt: 'Be gentle.'
+      })
+    )
+  })
+  it('retains an unsaved persona when the settings write fails', async () => {
+    setup()
+    h.api.pet.update.mockRejectedValueOnce(new Error('disk full'))
+    render(<SettingsModal initialTab="pet" onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^桌宠名称/), { target: { value: 'Unsaved name' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存桌宠设定' }))
+    await waitFor(() => expect(useApp.getState().toast?.text).toBe('disk full'))
+    expect((screen.getByLabelText(/^桌宠名称/) as HTMLInputElement).value).toBe('Unsaved name')
+  })
+  it.each(['zh-CN', 'zh-TW', 'en-US', 'en-GB'] as const)(
+    'localizes new settings and chat controls in %s',
+    async (language) => {
+      setup(language)
+      const settings = render(<SettingsModal initialTab="pet" onClose={() => {}} />)
+      if (language.startsWith('en'))
+        expect(document.body.textContent).not.toMatch(/[\u3400-\u9fff]/)
+      settings.unmount()
+      await chat()
+      if (language.startsWith('en'))
+        expect(document.body.textContent).not.toMatch(/[\u3400-\u9fff]/)
+      expect(screen.getByRole('button', { name: t('发送') })).toBeTruthy()
+    }
+  )
+})
