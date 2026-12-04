@@ -59,7 +59,10 @@ export function defaultSettings(): Settings {
       maxPerTaskPerDay: 2
     },
     privacy: {
-      hideAmounts: false
+      hideAmounts: false,
+      hidePlans: false,
+      hideAiChat: false,
+      hideAiAnalysis: false
     },
     theme: 'light'
   }

@@ -37,7 +37,8 @@ vi.mock('../src/main/security', () => ({
 }))
 vi.mock('../src/main/windows', () => ({
   sendToAll: vi.fn(),
-  navigateMain: vi.fn()
+  navigateMain: vi.fn(),
+  showMain: vi.fn()
 }))
 import { net, shell } from 'electron'
 import { addDays, localDateKey, buildPlanSummary } from '../src/shared/plans'
@@ -48,6 +49,7 @@ import { registerIpcHandlers, type IpcDeps } from '../src/main/ipc'
 import { StoreService } from '../src/main/store'
 import { AiService } from '../src/main/ai'
 import { chatContextKey } from '../src/shared/memory'
+import { navigateMain, showMain } from '../src/main/windows'
 
 const response = (text: string) =>
   new Response(
@@ -109,6 +111,32 @@ beforeEach(() => {
 })
 
 describe('real IPC and service integration with a simulated AI transport', () => {
+  it('opens the Con associated with the desktop pet, including the dietary view', async () => {
+    const { invoke, session } = setup()
+    await invoke('pet:update', { activeMode: 'diet' })
+    await invoke('app:open-main')
+    expect(navigateMain).toHaveBeenLastCalledWith({ page: 'diet' })
+    await invoke('pet:update', { mode: 'plan' })
+    await invoke('app:open-main')
+    expect(navigateMain).toHaveBeenLastCalledWith({ page: 'plans' })
+    await invoke('pet:update', { mode: 'auto' })
+    await invoke('app:open-main')
+    expect(navigateMain).toHaveBeenLastCalledWith({ page: 'diet' })
+    session.locked = true
+    await invoke('app:open-main')
+    expect(showMain).toHaveBeenCalledTimes(1)
+    expect(navigateMain).toHaveBeenCalledTimes(3)
+  })
+  it('updates display privacy independently without changing the AI data scope', async () => {
+    const { invoke, store } = setup()
+    const scope = store.get().settings.ai.dataScope
+    await invoke('settings:update', { privacy: { hideAmounts: true, hidePlans: true } })
+    await invoke('settings:update', { privacy: { hideAiChat: true } })
+    expect(store.get().settings.privacy).toEqual({
+      hideAmounts: true, hidePlans: true, hideAiChat: true, hideAiAnalysis: false
+    })
+    expect(store.get().settings.ai.dataScope).toEqual(scope)
+  })
   it('links a transaction, rejects an overdraft, reverses it and protects the account', async () => {
     const { invoke, store } = setup()
     await invoke('settings:update', { displayCurrency: 'CNY' })

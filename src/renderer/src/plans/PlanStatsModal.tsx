@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { PlanPrivacyRow } from './PlanPrivacyRow'
 import { t, dateLabel } from '@shared/i18n'
 import { addDays, localDateKey, planProgress } from '@shared/plans'
 import {
@@ -93,7 +94,7 @@ export function PlanStatsModal({
             ) : (
               <ul className="stats-plan-list">
                 {pending.slice(page * 50, (page + 1) * 50).map((item) => (
-                  <li key={`${item.planId}|${item.date}`}>
+                  <PlanPrivacyRow key={`${item.planId}|${item.date}`} planId={item.planId}>
                     <div>
                       <strong>{item.title}</strong>
                       <span>
@@ -111,7 +112,7 @@ export function PlanStatsModal({
                     >
                       {t('查看计划记录')}
                     </Button>
-                  </li>
+                  </PlanPrivacyRow>
                 ))}
               </ul>
             )}
@@ -142,7 +143,7 @@ export function PlanStatsModal({
               {longPlans.map((plan) => {
                 const progress = planProgress(plan, state.checkins, today)
                 return (
-                  <li key={plan.id}>
+                  <PlanPrivacyRow key={plan.id} planId={plan.id}>
                     <div>
                       <strong>
                         {plan.title}
@@ -161,7 +162,7 @@ export function PlanStatsModal({
                     >
                       {t('查看计划记录')}
                     </Button>
-                  </li>
+                  </PlanPrivacyRow>
                 )
               })}
             </ul>

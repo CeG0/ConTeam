@@ -197,10 +197,7 @@ function MainApp(): React.ReactElement {
     document.documentElement.lang = getLanguage()
     const theme = state?.settings.theme || 'light'
     document.documentElement.dataset.theme = theme
-    const hideAmounts = Boolean(state?.settings.privacy?.hideAmounts)
-    setMoneyHidden(hideAmounts)
-    document.body.classList.toggle('hide-amounts', hideAmounts)
-  }, [state?.settings.theme, state?.settings.privacy?.hideAmounts, state?.settings.language])
+  }, [state?.settings.theme, state?.settings.language])
 
   // The formatter reads a module flag synchronously; mirror it before children render.
   setMoneyHidden(Boolean(state?.settings.privacy?.hideAmounts))

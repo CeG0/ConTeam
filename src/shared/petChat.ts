@@ -1,12 +1,17 @@
 import { t } from './i18n'
 import { PET_BUILTINS } from './pets'
-import type { ChatMessage, PetSettings } from './types'
+import type { ChatMessage, ConKind, PetSettings } from './types'
 
 export const PET_NAME_LIMIT = 24
 export const PET_PROMPT_LIMIT = 4000
 export const PET_MESSAGE_LIMIT = 1000
 export const PET_REPLY_LIMIT = 6000
 export const PET_HISTORY_LIMIT = 60
+
+export function associatedPetCon(pet: Pick<PetSettings, 'mode' | 'activeMode'>): ConKind {
+  const mode = pet.mode === 'auto' ? pet.activeMode : pet.mode
+  return mode === 'plan' ? 'plans' : mode
+}
 
 export function petName(pet: Pick<PetSettings, 'name' | 'builtinId'>): string {
   return (

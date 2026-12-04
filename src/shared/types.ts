@@ -133,7 +133,7 @@ export interface PetSettings {
   x?: number
   y?: number
   mode: PetMode
-  activeMode: 'economy' | 'plan'
+  activeMode: 'economy' | 'plan' | 'diet'
   periodicReminder: boolean
 }
 
@@ -152,9 +152,9 @@ export interface ReminderSettings {
   maxPerTaskPerDay: number
 }
 
-export interface PrivacySettings {
-  hideAmounts: boolean
-}
+export const PRIVACY_SETTINGS = ['hideAmounts', 'hidePlans', 'hideAiChat', 'hideAiAnalysis'] as const
+export type PrivacySetting = (typeof PRIVACY_SETTINGS)[number]
+export type PrivacySettings = Record<PrivacySetting, boolean>
 
 export interface Settings {
   version: number
@@ -591,13 +591,14 @@ export interface PetBubble {
 export interface PetRuntime {
   language: AppLanguage
   bubble: PetBubble | null
-  mode: 'economy' | 'plan'
+  mode: PetSettings['activeMode']
   settings: Omit<PetSettings, 'systemPrompt' | 'customImage'>
   customImageUrl?: string
   loggedIn: boolean
   locked: boolean
   paused: boolean
   hideAmounts: boolean
+  hideAiChat: boolean
 }
 
 export interface AiUsage {

@@ -113,6 +113,19 @@ it('commits the language preference only after its write succeeds', async () => 
   setLanguage('zh-CN')
 })
 
+it('preserves the privacy of older profiles while allowing new categories to be set independently', async () => {
+  const store = new StoreService()
+  const legacy = structuredClone(store.get()) as any
+  legacy.settings.privacy = { hideAmounts: true }
+  await store.replaceAll(legacy)
+  expect(store.get().settings.privacy).toEqual({
+    hideAmounts: true, hidePlans: false, hideAiChat: true, hideAiAnalysis: true
+  })
+  await store.mutate((draft) => { draft.settings.privacy.hideAiChat = false })
+  await store.replaceAll(structuredClone(store.get()) as any)
+  expect(store.get().settings.privacy).toMatchObject({ hideAmounts: true, hideAiChat: false })
+})
+
 it('upgrades V1.4.3 preferences with independent pet history while retaining business records', async () => {
   const store = new StoreService()
   const previous = structuredClone(store.get())

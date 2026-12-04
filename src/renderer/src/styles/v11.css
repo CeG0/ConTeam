@@ -37,8 +37,6 @@
 .lock-logout:hover { color: var(--primary); }
 .lock-note { margin: 16px 0 0; font-size: 9.5px; color: var(--muted); }
 
-body.hide-amounts .analysis-text, body.hide-amounts .chat-bubble, body.hide-amounts .echart, body.hide-amounts .ai-preview pre, body.hide-amounts .report-frame { filter: blur(6px); user-select: none; }
-.pet-root.hide-amounts .pet-bubble p { filter: blur(4px); user-select: none; }
 .pet-root.locked .pet-sprite, .pet-root.paused .pet-sprite { animation-play-state: paused; }
 .pet-root.locked .pet-sprite { filter: saturate(0.55) brightness(0.92); }
 .pet-mode-chip.locked { background: rgba(229, 72, 77, 0.85); }
