@@ -76,6 +76,8 @@ git config --get core.hooksPath   # 应为 .husky/_
 
 `--no-verify`、`HUSKY=0` 可跳过本地钩子，但 CI 仍会检查；**禁止**用绕过方式推受保护分支。
 
+使用 Claude Code 时，项目 `.claude/settings.json` 配置了 `PreToolUse` 守卫（`scripts/guard-git.mjs`），会在命令执行前拒绝直接 push `main`/`develop`、强推、`--no-verify`、在受保护分支直接提交、删除受保护分支等操作。
+
 ## 版本快照
 
 `ConTeamV1.4.3`、`ConTeamV1.4.4` 是无共同历史的孤儿快照，仅作历史归档，不参与日常开发。

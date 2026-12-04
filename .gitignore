@@ -17,3 +17,6 @@ Thumbs.db
 
 # Generated release submission files
 submission/
+
+# Personal Claude Code overrides
+.claude/settings.local.json
