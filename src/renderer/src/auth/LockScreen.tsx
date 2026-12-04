@@ -1,11 +1,11 @@
 import { localizeGeneratedText } from '@shared/i18n'
 import { t } from "@shared/i18n"
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { LockKeyhole, LogOut } from 'lucide-react'
 import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 import { Button, Field, TextInput } from '../components/ui'
-import { Mascot } from '../components/Mascot'
+import { PetAvatar } from '../components/Mascot'
 
 export function LockScreen(): React.ReactElement {
   const auth = useApp((store) => store.auth)
@@ -15,6 +15,17 @@ export function LockScreen(): React.ReactElement {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [appearance, setAppearance] = useState<{ variant: string; imageUrl?: string }>()
+
+  useEffect(() => {
+    let active = true
+    void api.pet.runtime().then((runtime) => {
+      if (active && runtime.loggedIn) {
+        setAppearance({ variant: runtime.settings.builtinId, imageUrl: runtime.customImageUrl })
+      }
+    }).catch(() => undefined)
+    return () => { active = false }
+  }, [])
 
   const unlock = async (): Promise<void> => {
     if (!password) return setError(t("请输入应用密码"))
@@ -55,7 +66,12 @@ export function LockScreen(): React.ReactElement {
     <div className="lock-screen">
       <div className="lock-card">
         <div className="lock-mascot">
-          <Mascot variant="blue" mood="sleepy" />
+          <PetAvatar
+            variant={appearance?.variant || state?.settings.pet.builtinId || 'blue'}
+            imageUrl={appearance?.imageUrl}
+            name={t('ConTeam 桌宠')}
+            mood="sleepy"
+          />
         </div>
         <div className="lock-title">
           <LockKeyhole size={20} />

@@ -4,6 +4,7 @@ import type { AiPreviewResult } from '@shared/api'
 import { t } from "@shared/i18n"
 import { CON_KINDS, CON_LABELS } from '@shared/memory'
 import { MemorySettings } from './MemorySettings'
+import { PetMotionSettings } from './PetMotionSettings'
 import { LANGUAGES, type AppLanguage } from '@shared/i18n'
 import React, { useEffect, useState, useRef } from 'react'
 import {
@@ -811,7 +812,7 @@ function PrivacyTab({
         <h3>{t('界面隐私')}</h3>
         {([
           ['hideAmounts', t('隐藏金额')],
-          ['hidePlans', t('隐藏计划列表内容')],
+          ['hidePlans', t('模糊计划列表标题')],
           ['hideAiChat', t('隐藏 AI 对话内容')],
           ['hideAiAnalysis', t('隐藏 AI 分析内容')]
         ] as const).map(([key, label]) => (
@@ -832,6 +833,7 @@ function PrivacyTab({
       <MemorySettings />
       <div className="settings-block">
         <h3>{t("AI 数据范围")}</h3>
+        <p className="muted">{t('对话获得计划和标题权限后，可按你的明确要求更新计划执行项。')}</p>
         <p className="muted">
           {t("AI 只会在你确认后调用。以下开关决定聊天、分析和 PDF 的 AI 章节可以使用哪些数据；业务数据按上表权限提供；各数据来源的明细范围由下方开关控制。")}</p>
         {scopeItems.map((item) => (
@@ -1102,6 +1104,7 @@ function PetTab({
   const state = useApp((store) => store.state)
   const setState = useApp((store) => store.setState)
   const [imageUrl, setImageUrl] = useState<string | undefined>()
+  const [canEnableMotions, setCanEnableMotions] = useState(false)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState(state?.settings.pet.name || ''), [prompt, setPrompt] = useState(state?.settings.pet.systemPrompt || '')
   const [saving, setSaving] = useState(false), [preview, setPreview] = useState<AiPreviewResult | null>(null), [imageFailed, setImageFailed] = useState(false)
@@ -1112,11 +1115,18 @@ function PetTab({
   useEffect(() => setImageFailed(false), [imageUrl])
 
   useEffect(() => {
+    let active = true
     void api.pet
       .runtime()
-      .then((runtime) => setImageUrl(runtime.customImageUrl))
+      .then((runtime) => {
+        if (active) {
+          setImageUrl(runtime.customImageUrl)
+          setCanEnableMotions(runtime.canEnableMotions)
+        }
+      })
       .catch(() => undefined)
-  }, [state?.settings.pet.customImage])
+    return () => { active = false }
+  }, [state?.settings.pet.customImage, state?.settings.pet.builtinId])
 
   if (!state) return <div />
   const pet = state.settings.pet
@@ -1196,12 +1206,14 @@ function PetTab({
         </div>
       </div>
 
+      <PetMotionSettings motions={pet.motions} canEnable={canEnableMotions} />
+
       <div className="settings-block pet-persona-settings">
         <h3>{t('名字与对话设定')}</h3>
         <Field label={t('桌宠名称')} hint={t('最多 24 个字符；留空使用当前形象的默认名称。')}><TextInput value={name} onChange={setName} maxLength={24} placeholder={petName({ ...pet, name: '' })} /></Field>
         <Field label={t('桌宠前置提示词')} hint={t('为桌宠设定性格、称呼和聊天风格，最多 4000 个字符；留空使用默认陪伴设定。')}><TextArea value={prompt} onChange={setPrompt} rows={5} maxLength={4000} placeholder={t('例如：温柔耐心，称呼我为朋友，回复简短自然。')} /></Field>
         <div className="button-row"><Button loading={saving} onClick={() => void savePersona()}>{t('保存桌宠设定')}</Button><Button variant="ghost" onClick={() => { setName(''); setPrompt('') }}>{t('恢复默认草稿')}</Button></div>
-        <div className="settings-row"><div><strong>{t('向桌宠提供当前 Con 数据')}</strong><p>{t('默认关闭。开启后仅提供当前经济或计划模式已授权的数据，仍遵守隐私与数据设置。')}</p></div><Toggle ariaLabel={t('向桌宠提供当前 Con 数据')} checked={pet.shareContext} onChange={(value) => void update({ shareContext: value })} /></div>
+        <div className="settings-row"><div><strong>{t('向桌宠提供当前 Con 数据')}</strong><p>{t('默认关闭。开启后仅提供当前 Con 已授权的数据。')}</p></div><Toggle ariaLabel={t('向桌宠提供当前 Con 数据')} checked={pet.shareContext} onChange={(value) => void update({ shareContext: value })} /></div>
         <p className="form-tip">{t('桌宠使用已配置的 AI 接口，发送前需确认 AI 数据范围。对话记录与三个 Con 分开，聊天历史开关仍然生效。')}</p>
         <Button variant="secondary" onClick={() => void showPreview()}>{t('预览桌宠发送内容')}</Button>
         {preview ? <div className="ai-preview"><p>{t('仅预览已保存的设定；未保存的草稿不会发送。')}</p><p>{t('附带历史消息：{0} 条', { '0': preview.historyCount })}</p>{preview.warnings.map((warning) => <p key={warning}>{warning}</p>)}<pre>{state.settings.privacy.hideAiChat ? t('AI 内容已隐藏') : preview.systemPrompt}</pre><Button variant="ghost" onClick={() => setPreview(null)}>{t('关闭预览')}</Button></div> : null}

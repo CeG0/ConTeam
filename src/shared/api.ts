@@ -18,6 +18,8 @@ import type {
   LoginInput,
   NavigatePayload,
   PetAction,
+  PetMotionTarget,
+  PetMotionUpdate,
   PetRuntime,
   PetSettings,
   PlanUpsertInput,
@@ -200,6 +202,8 @@ export interface ConTeamApi {
     action(action: PetAction): Promise<void>
     clearBubble(): Promise<void>
     chooseImage(): Promise<ChooseImageResult>
+    chooseMotion(target: PetMotionTarget): Promise<ChooseImageResult>
+    updateMotions(update: PetMotionUpdate): Promise<PublicState>
     contextMenu(): Promise<void>
     dragStart(): Promise<void>
     dragMove(): void

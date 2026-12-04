@@ -3,14 +3,17 @@ import { BrowserWindow, Menu, dialog, nativeImage, screen, app } from 'electron'
 import { join } from 'node:path'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { inspectPetImage, petImageDataUrl, PET_IMAGE_MAX_BYTES } from './petImage'
+import { inspectPetImage, PET_IMAGE_MAX_BYTES } from './petImage'
 import { associatedPetCon, petName } from '../shared/petChat'
+import { PET_MOTION_KEYWORD_LIMIT, PET_MOTION_KINDS, PET_MOTION_PROMPT_LIMIT, validatePetMotionTarget } from '../shared/petMotions'
 import { stat, readFile, writeFile, rm } from 'node:fs/promises'
 import type {
   AppState,
   NavigatePayload,
   PetAction,
   PetBubble,
+  PetMotionTarget,
+  PetMotionUpdate,
   PetRuntime,
   PetSettings,
   Settings
@@ -31,6 +34,7 @@ const PET_SIZES_PX: Record<string, number> = { sm: 140, md: 190, lg: 250 }
 export interface PetManagerDeps {
   getState: () => AppState
   isLoggedIn: () => boolean
+  isMainVisible: () => boolean
   updateSettings: (mutate: (settings: Settings) => void) => Promise<void>
   refreshQuotes: () => Promise<void>
   openMain: (payload?: NavigatePayload) => void
@@ -55,7 +59,9 @@ export class PetManager {
   private dragStartCursor = { x: 0, y: 0 }
   private dragStartPos = { x: 0, y: 0 }
   private displayListenersBound = false
-  private imageCache = new Map<string, string>()
+  private imageCache = new Map<string, { url: string; animated: boolean; durationMs: number }>()
+  private keywordMotion: PetRuntime['keywordMotion']
+  private motionTimer: NodeJS.Timeout | undefined
 
   private chatLifecycle = { cancel: () => {}, settingsChanged: () => {} }
   setChatLifecycle(handlers: typeof this.chatLifecycle): void {
@@ -249,15 +255,18 @@ export class PetManager {
 
   hide(): void {
     this.chatLifecycle.cancel()
+    this.clearKeywordMotion()
     if (this.lastBubble?.kind === 'chat') this.lastBubble = null
     this.frameForBubble()
     this.visible = false
     this.stopHoverWatch()
     if (this.window && !this.window.isDestroyed()) this.window.hide()
+    this.pushRuntime()
   }
 
   destroy(): void {
     this.chatLifecycle.cancel()
+    this.clearKeywordMotion()
     this.stopDrag()
     this.stopHoverWatch()
     this.lastBubble = null
@@ -327,6 +336,7 @@ export class PetManager {
   async applySettings(): Promise<void> {
     this.chatLifecycle.settingsChanged()
     const pet = this.petSettings()
+    if (!this.motionsActive()) this.clearKeywordMotion()
     if (this.window && !this.window.isDestroyed()) {
       this.window.setAlwaysOnTop(pet.pinned, 'screen-saver')
     }
@@ -335,7 +345,7 @@ export class PetManager {
       return
     }
     if (this.canShow()) this.show()
-    this.pushRuntime()
+    else this.pushRuntime()
   }
 
   async setActiveMode(mode: PetSettings['activeMode']): Promise<void> {
@@ -355,37 +365,94 @@ export class PetManager {
     this.locked = locked
     if (locked) {
       this.chatLifecycle.cancel()
+      this.clearKeywordMotion()
+      this.stopDrag()
+      this.dragging = false
       this.lastBubble = null
       this.frameForBubble()
     }
     this.pushRuntime()
   }
 
-  private imageUrl(): string | undefined {
-    const imagePath = this.petSettings().customImage
+  private petImage(imagePath?: string): { url: string; animated: boolean; durationMs: number } | undefined {
     if (!imagePath) return undefined
     if (this.imageCache.has(imagePath)) return this.imageCache.get(imagePath)
     try {
       if (!existsSync(imagePath)) return undefined
       if (statSync(imagePath).size > PET_IMAGE_MAX_BYTES) return undefined
-      const url = petImageDataUrl(readFileSync(imagePath))
-      this.imageCache.set(imagePath, url)
-      return url
+      const bytes = readFileSync(imagePath)
+      const { mime, animated, durationMs } = inspectPetImage(bytes)
+      const image = { url: `data:${mime};base64,${bytes.toString('base64')}`, animated, durationMs }
+      this.imageCache.set(imagePath, image)
+      return image
     } catch {
       return undefined
     }
   }
 
+  private clearKeywordMotion(): void {
+    clearTimeout(this.motionTimer)
+    this.motionTimer = undefined
+    this.keywordMotion = undefined
+  }
+
+  private motionsActive(): boolean {
+    const pet = this.petSettings()
+    return !this.locked && this.canShow() && pet.motions.enabled &&
+      pet.builtinId === 'custom' && this.petImage(pet.customImage)?.animated === false
+  }
+
+  motionCues(): { keywords: string[]; prompt: string } | undefined {
+    if (!this.motionsActive()) return undefined
+    const { keywords, prompt } = this.petSettings().motions
+    const available = keywords.filter(({ image }) => existsSync(join(paths.petsDir(), image)))
+    return available.length ? { keywords: available.map(({ keyword }) => keyword), prompt } : undefined
+  }
+
+  playKeywordMotion(keyword: string): void {
+    if (!this.visible || !this.motionsActive()) return
+    const match = this.petSettings().motions.keywords.find((entry) => entry.keyword === keyword)
+    const image = match && this.petImage(join(paths.petsDir(), match.image))
+    if (!image) return
+    this.clearKeywordMotion()
+    this.keywordMotion = { id: randomUUID(), imageUrl: image.url }
+    this.motionTimer = setTimeout(() => {
+      this.clearKeywordMotion()
+      this.pushRuntime()
+    }, Math.max(1800, image.durationMs))
+    this.motionTimer.unref()
+    this.pushRuntime()
+  }
+
   runtime(): PetRuntime {
-    const { systemPrompt: _prompt, customImage: _path, ...pet } = this.petSettings()
+    const { systemPrompt: _prompt, customImage, motions, ...pet } = this.petSettings()
     const privacy = this.deps.getState().settings.privacy
+    const loggedIn = this.deps.isLoggedIn()
+    const image = loggedIn && pet.builtinId === 'custom' ? this.petImage(customImage) : undefined
+    const canEnableMotions = image?.animated === false
+    const enabled = canEnableMotions && motions.enabled && !this.locked && this.visible && pet.enabled
+    const automaticMotionImages: PetRuntime['automaticMotionImages'] = {}
+    let clickMotionMs: number | undefined
+    if (enabled && !this.deps.isMainVisible() && !this.lastBubble) {
+      for (const kind of PET_MOTION_KINDS) {
+        const filename = motions.automatic[kind]
+        const motion = filename && this.petImage(join(paths.petsDir(), filename))
+        if (!motion) continue
+        automaticMotionImages[kind] = motion.url
+        if (kind === 'click') clickMotionMs = motion.durationMs
+      }
+    }
     return {
       bubble: this.lastBubble,
       language: this.deps.getState().settings.language,
       mode: pet.mode === 'auto' ? pet.activeMode : pet.mode,
-      settings: { ...pet, name: this.locked || !this.deps.isLoggedIn() ? '' : pet.name },
-      customImageUrl: this.locked || !this.deps.isLoggedIn() ? undefined : this.imageUrl(),
-      loggedIn: this.deps.isLoggedIn(),
+      settings: { ...pet, name: this.locked || !loggedIn ? '' : pet.name },
+      customImageUrl: image?.url,
+      canEnableMotions,
+      automaticMotionImages,
+      clickMotionMs,
+      keywordMotion: enabled ? this.keywordMotion : undefined,
+      loggedIn,
       locked: this.locked,
       paused: this.locked || !this.visible,
       hideAmounts: privacy.hideAmounts,
@@ -537,6 +604,7 @@ export class PetManager {
     if (this.window && !this.window.isDestroyed()) {
       this.window.webContents.send('pet:bubble', { bubble: null })
     }
+    this.pushRuntime()
   }
 
   pushRuntime(): void {
@@ -680,14 +748,61 @@ export class PetManager {
     }
   }
 
-  async chooseImage(): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
+  async updateMotions(update: PetMotionUpdate): Promise<void> {
+    await this.deps.updateSettings(({ pet }) => {
+      if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+      switch (update?.kind) {
+        case 'enabled':
+          if (typeof update.enabled !== 'boolean') throw new Error(t('桌宠动作设置无效'))
+          if (update.enabled && (pet.builtinId !== 'custom' || this.petImage(pet.customImage)?.animated !== false)) {
+            throw new Error(t('请先上传静态桌宠形象，再启用动作'))
+          }
+          pet.motions.enabled = update.enabled
+          break
+        case 'prompt':
+          if (typeof update.prompt !== 'string' || update.prompt.trim().length > PET_MOTION_PROMPT_LIMIT) {
+            throw new Error(t('动作提示词最多 {0} 个字符', { '0': PET_MOTION_PROMPT_LIMIT }))
+          }
+          pet.motions.prompt = update.prompt.trim()
+          break
+        case 'remove': {
+          const target = validatePetMotionTarget(update.target)
+          if (target.kind === 'keyword') {
+            pet.motions.keywords = pet.motions.keywords.filter(({ keyword }) => keyword !== target.keyword)
+          } else {
+            delete pet.motions.automatic[target.kind]
+          }
+          break
+        }
+        default:
+          throw new Error(t('桌宠动作设置无效'))
+      }
+    })
+    this.clearKeywordMotion()
+    this.imageCache.clear()
+    await this.applySettings()
+  }
+
+  chooseImage(): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
+    return this.selectImage()
+  }
+
+  async chooseMotion(target: PetMotionTarget): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
+    try {
+      return await this.selectImage(validatePetMotionTarget(target))
+    } catch (error) {
+      return { ok: false, error: (error as Error).message }
+    }
+  }
+
+  private async selectImage(motion?: PetMotionTarget): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
     if (this.locked || !this.deps.isLoggedIn())
       return { ok: false, error: t('应用已锁定，请先解锁') }
     let target: string | undefined,
       saved = false
     try {
       const result = await dialog.showOpenDialog({
-        title: t('选择桌宠图片'),
+        title: motion ? t('选择桌宠动作图片') : t('选择桌宠图片'),
         properties: ['openFile'],
         filters: [
           { name: t('图片与动图'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'apng'] }
@@ -720,17 +835,34 @@ export class PetManager {
         extension = 'png'
       }
       await ensureDataDirs()
-      target = join(paths.petsDir(), `pet-${randomUUID()}.${extension}`)
+      const filename = `${motion ? 'motion' : 'pet'}-${randomUUID()}.${extension}`
+      target = join(paths.petsDir(), filename)
       await writeFile(target, output, { flag: 'wx' })
       await this.deps.updateSettings((settings) => {
         if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
-        settings.pet.customImage = target
-        settings.pet.builtinId = 'custom'
+        const pet = settings.pet
+        if (!motion) {
+          pet.customImage = target
+          pet.builtinId = 'custom'
+          if (metadata.animated) pet.motions.enabled = false
+        } else if (motion.kind === 'keyword') {
+          const entry = pet.motions.keywords.find(({ keyword }) => keyword === motion.keyword)
+          if (entry) entry.image = filename
+          else {
+            if (pet.motions.keywords.length >= PET_MOTION_KEYWORD_LIMIT) {
+              throw new Error(t('最多可以添加 {0} 个动作词条', { '0': PET_MOTION_KEYWORD_LIMIT }))
+            }
+            pet.motions.keywords.push({ keyword: motion.keyword, image: filename })
+          }
+        } else {
+          pet.motions.automatic[motion.kind] = filename
+        }
       })
       saved = true
       this.imageCache.clear()
+      this.clearKeywordMotion()
       await this.applySettings()
-      return { ok: true, imageUrl: this.imageUrl() }
+      return { ok: true, imageUrl: this.petImage(target)?.url }
     } catch (error) {
       if (target && !saved) await rm(target, { force: true }).catch(() => {})
       return { ok: false, error: (error as Error).message || t('选择图片失败') }

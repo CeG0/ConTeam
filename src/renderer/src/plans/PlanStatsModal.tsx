@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { PlanPrivacyRow } from './PlanPrivacyRow'
+import { PlanPrivacyRow, PlanRowTitle } from './PlanPrivacyRow'
 import { t, dateLabel } from '@shared/i18n'
 import { addDays, localDateKey, planProgress } from '@shared/plans'
 import {
@@ -96,7 +96,7 @@ export function PlanStatsModal({
                 {pending.slice(page * 50, (page + 1) * 50).map((item) => (
                   <PlanPrivacyRow key={`${item.planId}|${item.date}`} planId={item.planId}>
                     <div>
-                      <strong>{item.title}</strong>
+                      <strong><PlanRowTitle title={item.title} /></strong>
                       <span>
                         {item.currentDate}
                         {item.currentDate !== item.date
@@ -146,7 +146,7 @@ export function PlanStatsModal({
                   <PlanPrivacyRow key={plan.id} planId={plan.id}>
                     <div>
                       <strong>
-                        {plan.title}
+                        <PlanRowTitle title={plan.title} />
                         {plan.project ? ` · ${plan.project}` : ''}
                       </strong>
                       <ProgressBar value={progress.rate} />

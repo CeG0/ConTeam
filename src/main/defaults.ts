@@ -47,7 +47,8 @@ export function defaultSettings(): Settings {
       lockPosition: false,
       mode: 'auto',
       activeMode: 'economy',
-      periodicReminder: true
+      periodicReminder: true,
+      motions: { enabled: false, prompt: '', automatic: {}, keywords: [] }
     },
     reminders: {
       dailyCheckin: '20:00',
