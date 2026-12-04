@@ -14,6 +14,8 @@
 .stats-plan-list li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px; border:1px solid var(--line); border-radius:12px; }
 .stats-plan-list li>div { flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere; }
 .stats-plan-list li span { color:var(--muted); font-size:12px; }
+.plan-list .plan-row-title, .long-plan-list .plan-row-title, .stats-plan-list li .plan-row-title { display:inline; margin:0; color:inherit; font:inherit; }
+.plan-list .plan-row-title.blurred, .long-plan-list .plan-row-title.blurred, .stats-plan-list li .plan-row-title.blurred { display:inline-block; max-width:100%; filter:blur(5px); user-select:none; vertical-align:baseline; }
 .stats-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
 .stats-achievement { color:var(--primary); font-size:20px; font-weight:700; }
 .stats-data { max-height:280px; overflow:auto; }

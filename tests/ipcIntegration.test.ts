@@ -50,6 +50,7 @@ import { StoreService } from '../src/main/store'
 import { AiService } from '../src/main/ai'
 import { chatContextKey } from '../src/shared/memory'
 import { navigateMain, showMain } from '../src/main/windows'
+import type { MotionCues } from '../src/main/aiReplyActions'
 
 const response = (text: string) =>
   new Response(
@@ -68,11 +69,22 @@ function setup() {
     senderFrame: { url: 'file:///app/index.html' },
     sender: { id: 1, send: vi.fn(), isDestroyed: () => false }
   }
+  const pet = {
+    pushRuntime: vi.fn(),
+    applySettings: async () => {},
+    showChat: vi.fn(),
+    clearBubble: vi.fn(),
+    setLocked: vi.fn(),
+    destroy: vi.fn(),
+    setChatLifecycle: vi.fn(),
+    motionCues: vi.fn<() => MotionCues | undefined>(),
+    playKeywordMotion: vi.fn()
+  }
   registerIpcHandlers({
     store,
     session,
     ai: new AiService(),
-    pet: { pushRuntime: vi.fn(), applySettings: async () => {}, showChat: vi.fn(), clearBubble: vi.fn(), setLocked: vi.fn(), destroy: vi.fn(), setChatLifecycle: vi.fn() },
+    pet,
     auth: { status: (loggedIn: boolean, locked: boolean) => ({ loggedIn, locked, hasAccount: true, username: 'qa' }) },
     scheduler: {},
     backups: {},
@@ -93,7 +105,7 @@ function setup() {
       ).toBe(true)
     )
   }
-  return { store, session, event, invoke, send }
+  return { store, session, event, invoke, send, pet }
 }
 
 beforeEach(() => {
@@ -136,6 +148,59 @@ describe('real IPC and service integration with a simulated AI transport', () =>
       hideAmounts: true, hidePlans: true, hideAiChat: true, hideAiAnalysis: false
     })
     expect(store.get().settings.ai.dataScope).toEqual(scope)
+  })
+  it('executes structured plan replies through the existing plan record workflow', async () => {
+    const { invoke, store, send } = setup()
+    const date = localDateKey()
+    await invoke('settings:update', { ai: { apiKey: 'test', consent: true } })
+    await invoke('plans:upsert', { title: '评审方案', kind: 'daily', startDate: date, frequency: { type: 'once' } })
+    const plan = store.get().plans[0]
+    const request = async (user: string, reply: string) => {
+      vi.mocked(net.fetch).mockResolvedValueOnce(response(reply))
+      await send(user, 'plans')
+    }
+    await request('推进评审方案，已准备材料', '（计划：评审方案；操作：【推进】；内容：已准备材料）')
+    expect(store.get().checkins[0]).toMatchObject({ planId: plan.id, date, done: false, progress: [{ text: '已准备材料' }] })
+    const tomorrow = addDays(date, 1)
+    await request('把评审方案改到明天，会议延期', '（计划：评审方案；操作：【延期】；延期至：' + tomorrow + '；内容：会议延期）')
+    expect(store.get().checkins[0]).toMatchObject({ status: 'postponed', postponedTo: tomorrow, reason: '会议延期' })
+    await request('已提前完成评审方案，定稿已通过', '（计划：评审方案；操作：【完成】；原计划日：' + date + '；内容：定稿已通过）')
+    expect(store.get().checkins[0]).toMatchObject({ done: true, completedDate: date, note: '定稿已通过' })
+    expect(completionSummary(store.get().checkins[0])).toContain('已准备材料')
+    expect(store.get().chat.at(-1)?.content).toContain('计划操作已执行')
+    expect((await invoke('ai:preview-context', 'plans')).systemPrompt).toContain('（计划：完整名称；操作：【推进】')
+  })
+  it('keeps quoted and ambiguous plan commands inert and respects Con data permissions', async () => {
+    const { invoke, store, send } = setup()
+    await invoke('settings:update', { ai: { apiKey: 'test', consent: true } })
+    const planInput = { title: '同名计划', kind: 'daily', startDate: localDateKey(), frequency: { type: 'once' } }
+    await invoke('plans:upsert', planInput)
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('（计划：同名计划；操作：【完成】）'))
+    await send('完成同名计划', 'economy')
+    expect(store.get().chat.at(-1)?.content).toContain('无权使用计划数据')
+    const fence = String.fromCharCode(96).repeat(3)
+    vi.mocked(net.fetch).mockResolvedValueOnce(response(fence + '\n（计划：同名计划；操作：【完成】）\n' + fence))
+    await send('举一个格式示例', 'plans')
+    expect(store.get().checkins).toEqual([])
+    await invoke('plans:upsert', { ...planInput, project: '第二个项目' })
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('（计划：同名计划；操作：【完成】）'))
+    await send('完成同名计划', 'plans')
+    expect(store.get().checkins).toEqual([])
+    expect(store.get().chat.at(-1)?.content).toContain('存在同名计划')
+  })
+  it('updates motion prompts with the switch and plays only an exact configured keyword', async () => {
+    const { invoke, send, pet } = setup()
+    await invoke('settings:update', { ai: { apiKey: 'test', consent: true } })
+    pet.motionCues.mockReturnValue({ keywords: ['庆祝'], prompt: '庆祝好消息' })
+    expect((await invoke('ai:preview-context', 'economy')).systemPrompt).toContain('【庆祝】')
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('做得很好，今天值得庆祝。\n【其他】\n【庆祝】'))
+    await send('我完成了挑战', 'economy')
+    expect(pet.playKeywordMotion).toHaveBeenCalledExactlyOnceWith('庆祝')
+    pet.motionCues.mockReturnValue(undefined)
+    expect((await invoke('pet:chat-preview')).systemPrompt).not.toContain('【庆祝】')
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('保持加油。\n【庆祝】'))
+    expect((await invoke('pet:chat-send', '加油')).ok).toBe(true)
+    expect(pet.playKeywordMotion).toHaveBeenCalledTimes(1)
   })
   it('links a transaction, rejects an overdraft, reverses it and protects the account', async () => {
     const { invoke, store } = setup()

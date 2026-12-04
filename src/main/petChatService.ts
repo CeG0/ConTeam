@@ -4,8 +4,10 @@ import type { AppState } from '../shared/types'
 import type { AiPreviewResult, BasicResult } from '../shared/api'
 import type { AiMessage, PromptContext } from '../shared/prompts'
 import { buildChatSystemMessage } from '../shared/prompts'
+import { applyReplyActions, canControlPlans, replyActionPrompt, type MotionCues, type ReplyActions } from './aiReplyActions'
 import { chatContextKey } from '../shared/memory'
 import { associatedPetCon, petName, PET_MESSAGE_LIMIT, PET_REPLY_LIMIT, PET_HISTORY_LIMIT } from '../shared/petChat'
+import { localDateKey } from '../shared/plans'
 import { t } from '../shared/i18n'
 
 interface Deps {
@@ -14,6 +16,8 @@ interface Deps {
   isUnlocked(): boolean
   context(): PromptContext
   ai: Pick<AiService, 'complete'>
+  motionCues?: () => MotionCues | undefined
+  playMotion?: (keyword: string) => void
   display(
     text: string,
     busy?: boolean,
@@ -26,6 +30,14 @@ interface Deps {
 export class PetChatService {
   private active: { id: string; key: string; controller: AbortController } | null = null
   constructor(private readonly deps: Deps) {}
+
+  private controls(state: AppState): ReplyActions {
+    const pet = state.settings.pet
+    return {
+      plans: pet.shareContext && canControlPlans(state.settings, associatedPetCon(pet)),
+      motions: this.deps.motionCues?.()
+    }
+  }
 
   private key(state = this.deps.getState()): string {
     const con = associatedPetCon(state.settings.pet)
@@ -41,6 +53,7 @@ export class PetChatService {
           permissions: state.settings.pet.shareContext
             ? chatContextKey(state, con)
             : null,
+          motions: this.deps.motionCues?.(),
           history: state.settings.ai.dataScope.history,
           consent: state.settings.ai.consentAt,
           language: state.settings.language,
@@ -65,6 +78,8 @@ export class PetChatService {
     ]
     if (state.settings.pet.shareContext)
       system.push(buildChatSystemMessage(this.deps.context(), associatedPetCon(state.settings.pet)).content)
+    const controls = replyActionPrompt(this.controls(state))
+    if (controls) system.push(controls)
     const history = state.settings.ai.dataScope.history
       ? state.petChat.filter((m) => m.contextKey === this.key(state)).slice(-12)
       : []
@@ -124,6 +139,8 @@ export class PetChatService {
       if (!state.settings.ai.consentAt) throw new Error(t('请先在隐私与数据中确认 AI 发送范围'))
       job = { id: randomUUID(), key: this.key(state), controller: new AbortController() }
       this.active = job
+      const controls = this.controls(state)
+      const referenceDate = localDateKey()
       const preview = this.preview()
       const history = state.settings.ai.dataScope.history
         ? state.petChat
@@ -157,11 +174,18 @@ export class PetChatService {
         throw new Error(t('桌宠设置或数据权限已改变，请重新发送'))
       }
       if (!reply) throw new Error(t('AI 返回空内容，请重试'))
-      const content = reply.slice(0, PET_REPLY_LIMIT),
-        truncated = reply.length > PET_REPLY_LIMIT
+      let content = reply.slice(0, PET_REPLY_LIMIT)
+      let truncated = reply.length > PET_REPLY_LIMIT
+      let motion: string | undefined
       const now = new Date().toISOString()
       await this.deps.mutate((draft) => {
         if (!valid()) throw new Error(t('已取消请求'))
+        if (!truncated) {
+          const result = applyReplyActions(draft, reply, controls, referenceDate)
+          truncated = result.content.length > PET_REPLY_LIMIT
+          content = result.content.slice(0, PET_REPLY_LIMIT)
+          motion = result.motion
+        }
         draft.petChat = [
           ...draft.petChat,
           {
@@ -183,6 +207,7 @@ export class PetChatService {
       })
       if (!valid()) return { ok: false }
       this.deps.display(content, false, false, truncated)
+      if (motion) this.deps.playMotion?.(motion)
       return { ok: true }
     } catch (error) {
       if (job && (job.controller.signal.aborted || this.active !== job || !this.deps.isUnlocked()))

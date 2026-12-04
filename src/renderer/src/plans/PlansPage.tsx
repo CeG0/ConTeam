@@ -45,7 +45,7 @@ import {
 import { ReportModal } from '../reports/ReportModal'
 import { PlanHistoryModal } from './PlanHistoryModal'
 import { PlanRecordDialog } from './PlanRecordDialog'
-import { PlanPrivacyRow } from './PlanPrivacyRow'
+import { PlanPrivacyRow, PlanRowTitle } from './PlanPrivacyRow'
 import { completionSummary } from '@shared/planRecords'
 import { AiChat } from '../economy/AiChat'
 
@@ -526,7 +526,7 @@ export function PlansPage(): React.ReactElement {
                     </button>
                     <div className="plan-main">
                       <strong>
-                        {item.title}
+                        <PlanRowTitle title={item.title} />
                         {state.plans.find((plan) => plan.id === item.planId)?.project ? (
                           <span className="plan-project-tag">
                             {state.plans.find((plan) => plan.id === item.planId)?.project}
@@ -591,7 +591,7 @@ export function PlansPage(): React.ReactElement {
                     <div className="long-plan-head">
                       <div>
                         <strong>
-                          {plan.title}{' '}
+                          <PlanRowTitle title={plan.title} />{' '}
                           {plan.project ? (
                             <span className="plan-project-tag">{plan.project}</span>
                           ) : null}{' '}
@@ -670,7 +670,7 @@ export function PlansPage(): React.ReactElement {
                     </button>
                     <div className="plan-main">
                       <strong>
-                        {item.title}
+                        <PlanRowTitle title={item.title} />
                         {state.plans.find((plan) => plan.id === item.planId)?.project ? (
                           <span className="plan-project-tag">
                             {state.plans.find((plan) => plan.id === item.planId)?.project}
@@ -725,7 +725,7 @@ export function PlansPage(): React.ReactElement {
                     </button>
                     <div className="plan-main">
                       <strong>
-                        {item.title}
+                        <PlanRowTitle title={item.title} />
                         {state.plans.find((plan) => plan.id === item.planId)?.project ? (
                           <span className="plan-project-tag">
                             {state.plans.find((plan) => plan.id === item.planId)?.project}
@@ -763,7 +763,7 @@ export function PlansPage(): React.ReactElement {
                   <span className={`status-mark ${item.status}`} />
                   <div className="plan-main">
                     <strong>
-                      {item.title}
+                      <PlanRowTitle title={item.title} />
                       {state.plans.find((plan) => plan.id === item.planId)?.project ? (
                         <span className="plan-project-tag">
                           {state.plans.find((plan) => plan.id === item.planId)?.project}
@@ -801,7 +801,7 @@ export function PlansPage(): React.ReactElement {
                   <span className="status-mark done" />
                   <div className="plan-main">
                     <strong>
-                      {item.title}
+                      <PlanRowTitle title={item.title} />
                       {state.plans.find((plan) => plan.id === item.planId)?.project ? (
                         <span className="plan-project-tag">
                           {state.plans.find((plan) => plan.id === item.planId)?.project}

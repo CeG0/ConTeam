@@ -2,14 +2,11 @@ import React from 'react'
 import { t } from '@shared/i18n'
 import { PrivacyEye, PrivacyScope, usePrivacyVisibility } from '../components/Privacy'
 
-function PlanRowContent({ children }: { children: React.ReactNode }): React.ReactElement {
+export function PlanRowTitle({ title }: { title: string }): React.ReactElement {
   const { hidden } = usePrivacyVisibility()
-  return (
-    <>
-      {hidden ? <span className="plan-row-placeholder">{t('计划内容已隐藏')}</span> : children}
-      <PrivacyEye label={t('计划内容')} />
-    </>
-  )
+  return hidden ? (
+    <span className="plan-row-title blurred" aria-hidden="true">{title}</span>
+  ) : <span className="plan-row-title">{title}</span>
 }
 
 export function PlanPrivacyRow({
@@ -24,7 +21,8 @@ export function PlanPrivacyRow({
   return (
     <PrivacyScope setting="hidePlans" scopeId={planId}>
       <li className={className}>
-        <PlanRowContent>{children}</PlanRowContent>
+        {children}
+        <PrivacyEye label={t('计划标题')} />
       </li>
     </PrivacyScope>
   )

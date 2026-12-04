@@ -9,15 +9,18 @@ export interface PetImageInfo {
   width: number
   height: number
   animated: boolean
+  durationMs: number
 }
 
 function invalid(): never {
   throw new Error(t('无法读取该图片，请选择有效的 PNG/JPG/GIF/WebP/APNG'))
 }
-function gifFrames(bytes: Buffer): number {
+function gifAnimation(bytes: Buffer): { frames: number; durationMs: number } {
   if (bytes.length < 14) return invalid()
   let offset = 13 + (bytes[10] & 128 ? 3 * (1 << ((bytes[10] & 7) + 1)) : 0),
-    frames = 0
+    frames = 0,
+    delayMs = 100,
+    durationMs = 0
   const blocks = (): void => {
     while (offset < bytes.length) {
       const length = bytes[offset++]
@@ -29,10 +32,15 @@ function gifFrames(bytes: Buffer): number {
   }
   while (offset < bytes.length) {
     const marker = bytes[offset++]
-    if (marker === 0x3b) return frames || invalid()
+    if (marker === 0x3b) return frames ? { frames, durationMs } : invalid()
     if (marker === 0x21) {
       if (offset >= bytes.length) invalid()
-      offset += 1
+      const label = bytes[offset++]
+      if (label === 0xf9) {
+        if (offset + 6 > bytes.length || bytes[offset] !== 4 || bytes[offset + 5] !== 0) invalid()
+        const delay = bytes.readUInt16LE(offset + 2) * 10
+        delayMs = delay > 10 ? delay : 100
+      }
       blocks()
       continue
     }
@@ -52,6 +60,8 @@ function gifFrames(bytes: Buffer): number {
     offset += 1
     blocks()
     frames += 1
+    durationMs += delayMs
+    delayMs = 100
   }
   return invalid()
 }
@@ -62,7 +72,8 @@ export function inspectPetImage(bytes: Buffer): PetImageInfo {
   let mime = '',
     extension = '',
     animated = false,
-    preserve = false
+    preserve = false,
+    durationMs = 0
   if (
     bytes.subarray(0, 6).toString('ascii') === 'GIF87a' ||
     bytes.subarray(0, 6).toString('ascii') === 'GIF89a'
@@ -70,7 +81,9 @@ export function inspectPetImage(bytes: Buffer): PetImageInfo {
     mime = 'image/gif'
     extension = 'gif'
     preserve = true
-    animated = gifFrames(bytes) > 1
+    const animation = gifAnimation(bytes)
+    animated = animation.frames > 1
+    durationMs = animation.durationMs
   } else if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
     mime = 'image/png'
     extension = 'png'
@@ -85,6 +98,13 @@ export function inspectPetImage(bytes: Buffer): PetImageInfo {
       if (type === 'acTL') {
         if (length !== 8 || !bytes.readUInt32BE(offset + 8)) invalid()
         animated = true
+      }
+      if (type === 'fcTL') {
+        if (length !== 26) invalid()
+        const numerator = bytes.readUInt16BE(offset + 28)
+        const denominator = bytes.readUInt16BE(offset + 30) || 100
+        const delay = (1000 * numerator) / denominator
+        durationMs += delay > 10 ? delay : 100
       }
       if (type === 'IDAT') data = true
       offset += length + 12
@@ -111,6 +131,9 @@ export function inspectPetImage(bytes: Buffer): PetImageInfo {
         length = bytes.readUInt32LE(offset + 4)
       if (offset + 8 + length > bytes.length) invalid()
       if (kind === 'ANMF') {
+        if (length < 16) invalid()
+        const delay = bytes.readUIntLE(offset + 20, 3)
+        durationMs += delay > 10 ? delay : 100
         animated = true
         image = true
       }
@@ -133,7 +156,7 @@ export function inspectPetImage(bytes: Buffer): PetImageInfo {
     throw new Error(t('图片尺寸过大，请先缩小图片'))
   if (preserve && (width > 2048 || height > 2048))
     throw new Error(t('GIF/WebP/APNG 的宽和高不能超过 2048 像素'))
-  return { mime, extension, preserve, width, height, animated }
+  return { mime, extension, preserve, width, height, animated, durationMs: animated ? Math.min(2_147_483_647, Math.ceil(durationMs)) : 0 }
 }
 
 export function petImageDataUrl(bytes: Buffer): string {
