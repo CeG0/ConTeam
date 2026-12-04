@@ -84,7 +84,8 @@ import { testState } from './fixtures'
 import { setLanguage } from '../src/shared/i18n'
 let manager: PetManager,
   state = testState(),
-  failedWrite = false
+  failedWrite = false,
+  mainVisible = false
 beforeEach(async () => {
   h.dir = await mkdtemp(join(process.cwd(), 'test-pet-runtime-'))
   h.windows.length = 0
@@ -93,10 +94,12 @@ beforeEach(async () => {
   h.decode.mockReset()
   state = testState()
   failedWrite = false
+  mainVisible = false
   h.area = { x: 0, y: 0, width: 1280, height: 800 }
   manager = new PetManager({
     getState: () => state,
     isLoggedIn: () => true,
+    isMainVisible: () => mainVisible,
     updateSettings: async (fn) => {
       if (failedWrite) throw new Error('disk full')
       const next = structuredClone(state)
@@ -123,6 +126,7 @@ describe('animated desktop companion assets', () => {
       const file = resolve(`tests/fixtures/pet-animated.${extension}`),
         input = await readFile(file)
       expect(inspectPetImage(input).animated).toBe(true)
+      expect(inspectPetImage(input).durationMs).toBeGreaterThan(0)
       h.dialog.mockResolvedValue({ canceled: false, filePaths: [file] })
       const result = await manager.chooseImage()
       expect(result.ok).toBe(true)
@@ -220,9 +224,11 @@ describe('companion chat window and quick actions', () => {
     expect((await pending).ok).toBe(false)
     expect(state.settings.pet.customImage).toBeUndefined()
   })
-  it('cancels on close, hide, and lock and does not expose prompt/image while locked', async () => {
+  it('preserves the chosen image on lock while clearing the chat and private settings', async () => {
     state.settings.pet.name = 'Private name'
     state.settings.pet.systemPrompt = 'Private instructions'
+    state.settings.pet.builtinId = 'custom'
+    state.settings.pet.customImage = resolve('tests/fixtures/pet-animated.gif')
     const cancel = vi.fn()
     manager.setChatLifecycle({ cancel, settingsChanged: vi.fn() })
     manager.show()
@@ -236,9 +242,37 @@ describe('companion chat window and quick actions', () => {
     expect(manager.runtime().bubble).toBeNull()
     expect(manager.runtime().settings.name).toBe('')
     expect(manager.runtime().settings).not.toHaveProperty('systemPrompt')
-    expect(manager.runtime().customImageUrl).toBeUndefined()
+    expect(manager.runtime().customImageUrl).toMatch(/^data:image\/gif/)
+    expect(manager.runtime().settings).not.toHaveProperty('motions')
     h.dialog.mockClear()
     expect((await manager.chooseImage()).ok).toBe(false)
     expect(h.dialog).not.toHaveBeenCalled()
+  })
+  it('requires a static portrait and pauses automatic actions while a window or bubble is open', async () => {
+    await expect(manager.updateMotions({ kind: 'enabled', enabled: true })).rejects.toThrow('静态')
+    state.settings.pet.builtinId = 'custom'
+    state.settings.pet.customImage = resolve('tests/fixtures/pet-animated.gif')
+    await expect(manager.updateMotions({ kind: 'enabled', enabled: true })).rejects.toThrow('静态')
+    state.settings.pet.customImage = resolve('tests/fixtures/pet-static.png')
+    const gif = resolve('tests/fixtures/pet-animated.gif')
+    h.dialog.mockResolvedValue({ canceled: false, filePaths: [gif] })
+    expect((await manager.chooseMotion({ kind: 'idle' })).ok).toBe(true)
+    expect((await manager.chooseMotion({ kind: 'keyword', keyword: '庆祝' })).ok).toBe(true)
+    await manager.updateMotions({ kind: 'enabled', enabled: true })
+    expect(manager.runtime().automaticMotionImages?.idle).toEqual(petImageDataUrl(await readFile(gif)))
+    expect(manager.motionCues()?.keywords).toEqual(['庆祝'])
+    mainVisible = true
+    expect(manager.runtime().automaticMotionImages?.idle).toBeUndefined()
+    manager.playKeywordMotion('庆祝')
+    expect(manager.runtime().keywordMotion?.imageUrl).toMatch(/^data:image\/gif/)
+    mainVisible = false
+    manager.context()
+    expect(manager.runtime().automaticMotionImages?.idle).toBeUndefined()
+    manager.clearBubble()
+    expect(manager.runtime().automaticMotionImages?.idle).toBeDefined()
+    await manager.updateMotions({ kind: 'enabled', enabled: false })
+    expect(manager.runtime().keywordMotion).toBeUndefined()
+    expect(manager.motionCues()).toBeUndefined()
+    expect(state.settings.pet.motions.keywords).toHaveLength(1)
   })
 })

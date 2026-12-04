@@ -165,7 +165,7 @@ describe('V1.4.3 local privacy controls', () => {
     expect(screen.getByText('A budget of 120')).toBeTruthy()
     expect(screen.getByRole('button', { name: '显示总资产' })).toBeTruthy()
   })
-  it('remembers a hidden plan in its different lists across a Con switch', () => {
+  it('remembers the title blur across Con switches and keeps plan details and controls visible', () => {
     const state = setup()
     state.plans = [{
       id: 'private-plan', kind: 'daily', title: 'Private plan', description: 'Private detail',
@@ -175,15 +175,16 @@ describe('V1.4.3 local privacy controls', () => {
     state.derived = buildDerived(state as any)
     const view = render(<PlansPage />)
     const row = screen.getByText('Private detail').closest('li')!
-    fireEvent.click(within(row).getByRole('button', { name: '隐藏计划内容' }))
-    expect(screen.queryByText('Private plan')).toBeNull()
-    expect(screen.queryByText('Private detail')).toBeNull()
+    fireEvent.click(within(row).getByRole('button', { name: '隐藏计划标题' }))
+    expect(within(row).getByText('Private plan').classList.contains('blurred')).toBe(true)
+    expect(within(row).getByText('Private detail')).toBeTruthy()
+    expect(within(row).getByTitle('编辑')).toBeTruthy()
     view.rerender(<OverviewTab />)
     view.rerender(<PlansPage />)
-    expect(screen.queryByText('Private plan')).toBeNull()
-    const hidden = screen.getAllByText('计划内容已隐藏')[0].closest('li')!
-    fireEvent.click(within(hidden).getByRole('button', { name: '显示计划内容' }))
-    expect(screen.getByText('Private detail')).toBeTruthy()
+    const sameRow = screen.getByText('Private detail').closest('li')!
+    expect(within(sameRow).getByText('Private plan').getAttribute('aria-hidden')).toBe('true')
+    fireEvent.click(within(sameRow).getByRole('button', { name: '显示计划标题' }))
+    expect(within(sameRow).getByText('Private plan').classList.contains('blurred')).toBe(false)
   })
 })
 

@@ -135,6 +135,21 @@ export interface PetSettings {
   mode: PetMode
   activeMode: 'economy' | 'plan' | 'diet'
   periodicReminder: boolean
+  motions: PetMotions
+}
+
+export type PetMotionKind = 'idle' | 'drag' | 'click'
+export type PetMotionTarget = { kind: PetMotionKind } | { kind: 'keyword'; keyword: string }
+export type PetMotionUpdate =
+  | { kind: 'enabled'; enabled: boolean }
+  | { kind: 'prompt'; prompt: string }
+  | { kind: 'remove'; target: PetMotionTarget }
+
+export interface PetMotions {
+  enabled: boolean
+  prompt: string
+  automatic: Partial<Record<PetMotionKind, string>>
+  keywords: Array<{ keyword: string; image: string }>
 }
 
 export interface ReminderSettings {
@@ -592,8 +607,12 @@ export interface PetRuntime {
   language: AppLanguage
   bubble: PetBubble | null
   mode: PetSettings['activeMode']
-  settings: Omit<PetSettings, 'systemPrompt' | 'customImage'>
+  settings: Omit<PetSettings, 'systemPrompt' | 'customImage' | 'motions'>
   customImageUrl?: string
+  canEnableMotions: boolean
+  automaticMotionImages?: Partial<Record<PetMotionKind, string>>
+  clickMotionMs?: number
+  keywordMotion?: { id: string; imageUrl: string }
   loggedIn: boolean
   locked: boolean
   paused: boolean

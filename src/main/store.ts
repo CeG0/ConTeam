@@ -21,6 +21,7 @@ import { normalizeMemories, normalizeMemorySettings } from '../shared/memory'
 import { normalizeDiet } from '../shared/diet'
 import { normalizeLanguage, setLanguage } from '../shared/i18n'
 import { PRIVACY_SETTINGS } from '../shared/types'
+import { normalizePetMotions } from '../shared/petMotions'
 
 function mergeSettings(
   base: Settings,
@@ -50,6 +51,7 @@ function mergeSettings(
   merged.pet.name = typeof merged.pet.name === 'string' ? merged.pet.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, PET_NAME_LIMIT) : ''
   merged.pet.systemPrompt = typeof merged.pet.systemPrompt === 'string' ? merged.pet.systemPrompt.trim().slice(0, PET_PROMPT_LIMIT) : ''
   merged.pet.shareContext = merged.pet.shareContext === true
+  merged.pet.motions = normalizePetMotions(raw.pet?.motions)
   merged.version = SCHEMA_VERSION
   merged.language = normalizeLanguage(raw.language)
   if (merged.displayCurrency === 'CUSTOM' && !merged.customCurrency) {

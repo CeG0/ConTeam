@@ -15,6 +15,7 @@ import { resolveUserDataDir } from './migrateDir'
 import { resourcePath, userDataDir } from './paths'
 import {
   createMainWindow,
+  getMainWindow,
   navigateMain,
   setQuitting,
   showMain
@@ -102,6 +103,10 @@ async function bootstrap(): Promise<void> {
   pet = new PetManager({
     getState: stateGetter,
     isLoggedIn: loggedIn,
+    isMainVisible: () => {
+      const window = getMainWindow()
+      return Boolean(window?.isVisible() && !window.isMinimized())
+    },
     updateSettings: async (mutate) => {
       await store.mutate((draft) => {
         mutate(draft.settings)
@@ -134,7 +139,11 @@ async function bootstrap(): Promise<void> {
 
   ipcApi = registerIpcHandlers({ store, auth, pet, scheduler, ai, session, backups, reports, quitApp })
 
-  createMainWindow()
+  const mainWindow = createMainWindow()
+  mainWindow.on('show', () => pet.pushRuntime())
+  mainWindow.on('hide', () => pet.pushRuntime())
+  mainWindow.on('minimize', () => pet.pushRuntime())
+  mainWindow.on('restore', () => pet.pushRuntime())
   createTray()
   scheduler.start()
 

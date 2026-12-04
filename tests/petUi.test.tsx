@@ -32,6 +32,7 @@ vi.mock('../src/renderer/src/lib/api', () => ({ api: h.api, errorText: (e: Error
 vi.mock('../src/main/security', () => ({ decryptSecret: () => '', maskSecret: () => '' }))
 import { PetApp } from '../src/renderer/src/pet/PetApp'
 import { SettingsModal } from '../src/renderer/src/settings/SettingsModal'
+import { LockScreen } from '../src/renderer/src/auth/LockScreen'
 import { MainShell } from '../src/renderer/src/shell/MainShell'
 import { useApp } from '../src/renderer/src/lib/store'
 import { testState, testSettings } from './fixtures'
@@ -68,6 +69,7 @@ function setup(language: AppLanguage = 'zh-CN'): PublicState {
     paused: false,
     hideAmounts: false,
     hideAiChat: false,
+    canEnableMotions: false,
     customImageUrl: 'data:image/gif;base64,R0lGODlh',
     bubble: null
   } satisfies PetRuntime
@@ -265,6 +267,15 @@ describe('companion bubble interactions', () => {
     const image = await screen.findByAltText('Mimi')
     fireEvent.error(image)
     expect(screen.getByRole('img', { name: t('ConTeam 桌宠') })).toBeTruthy()
+  })
+  it('shows the custom image in both locked windows', async () => {
+    setup()
+    h.value = { ...h.value, locked: true, settings: { ...h.value.settings, name: '' } }
+    const view = render(<PetApp />)
+    expect((await screen.findByAltText('桌宠')).getAttribute('src')).toMatch(/^data:image\/gif/)
+    view.unmount()
+    render(<LockScreen />)
+    expect((await screen.findByAltText('ConTeam 桌宠')).getAttribute('src')).toMatch(/^data:image\/gif/)
   })
   it('preserves AI-authored text even when it equals an application translation key', async () => {
     setup('en-US')

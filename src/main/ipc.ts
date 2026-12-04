@@ -1,4 +1,5 @@
 import { PetChatService } from './petChatService'
+import { applyReplyActions, canControlPlans, replyActionPrompt } from './aiReplyActions'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { associatedPetCon, petSettingText } from '../shared/petChat'
 import { cleanCategory } from '../shared/categories'
@@ -22,7 +23,6 @@ import type {
   AssetUpsertInput,
   AuthStatus,
   ChangePasswordInput,
-  Checkin,
   ConKind,
   RecipeInput,
   FoodBeaconInput,
@@ -30,6 +30,8 @@ import type {
   LoginInput,
   NavigatePayload,
   PetAction,
+  PetMotionTarget,
+  PetMotionUpdate,
   PetSettings,
   Plan,
   PlanUpsertInput,
@@ -54,8 +56,7 @@ import {
   occursOn,
   isValidDateStr,
   addDays,
-  isDoneRecord,
-  recordStatus
+  isDoneRecord
 } from '../shared/plans'
 import {
   archiveCurrentChat,
@@ -64,7 +65,8 @@ import {
   selectChatHistory
 } from '../shared/chat'
 import type { OccurrenceUpdateInput, PlanRecordInput } from '../shared/api'
-import { editProgress, MAX_PLAN_NOTE_LENGTH, MAX_PROGRESS_ENTRIES } from '../shared/planRecords'
+import { MAX_PLAN_NOTE_LENGTH } from '../shared/planRecords'
+import { applyOccurrenceStatus, nextRecordTime, savePlanRecord } from './planOperations'
 import { platformWebUrl } from '../shared/platformLinks'
 import { isAppLanguage } from '../shared/i18n'
 import { displayCode, displayToCNY, rateToCNY } from '../shared/money'
@@ -224,68 +226,6 @@ function validateTime(value: unknown, label: string): string {
   return value
 }
 
-function applyOccurrenceStatus(
-  draft: AppState,
-  plan: Plan,
-  date: string,
-  status: OccurrenceUpdateInput['status'],
-  options: { note?: string; reason?: string; postponedTo?: string } = {}
-): void {
-  const existing = draft.checkins.find(
-    (item) => item.planId === plan.id && item.date === date
-  )
-  if (status === 'pending') {
-    if (existing && !existing.progress?.length && !existing.note) {
-      draft.checkins = draft.checkins.filter((item) => item.id !== existing.id)
-    } else if (existing) {
-      existing.done = false
-      delete existing.status
-      delete existing.completedAt
-      delete existing.completedDate
-      delete existing.postponedTo
-      existing.updatedAt = nextRecordTime(existing.updatedAt)
-    }
-    return
-  }
-  const now = new Date(nextRecordTime(existing?.updatedAt))
-  let record: Checkin
-  if (existing) {
-    record = existing
-  } else {
-    record = {
-      id: randomId('checkin-'),
-      planId: plan.id,
-      date,
-      done: false
-    }
-    draft.checkins.push(record)
-  }
-  record.status = status
-  record.done = status === 'done'
-  record.updatedAt = now.toISOString()
-  if (status === 'done') {
-    record.completedAt = now.toISOString()
-    record.completedDate = localDateKey(now)
-    if (options.note) record.note = options.note
-  } else {
-    delete record.completedAt
-    delete record.completedDate
-    delete record.note
-  }
-  if (status === 'postponed') {
-    record.postponedTo = options.postponedTo
-  } else {
-    delete record.postponedTo
-  }
-  if (options.reason) record.reason = options.reason
-  else if (status !== 'done' && status !== 'postponed') delete record.reason
-}
-
-function nextRecordTime(previous?: string): string {
-  const last = Date.parse(previous || '')
-  return new Date(Math.max(Date.now(), Number.isFinite(last) ? last + 1 : 0)).toISOString()
-}
-
 export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   const {
     store,
@@ -298,7 +238,16 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     reports,
     quitApp
   } = deps
-  const petChat = new PetChatService({ getState: () => store.get(), mutate: (update) => store.mutate(update), isUnlocked: () => Boolean(session.username) && !session.locked, context: () => buildPromptContext(store, session), ai, display: (text, busy, error, truncated, system) => pet.showChat(text, busy, error, truncated, system) })
+  const petChat = new PetChatService({
+    getState: () => store.get(),
+    mutate: (update) => store.mutate(update),
+    isUnlocked: () => Boolean(session.username) && !session.locked,
+    context: () => buildPromptContext(store, session),
+    ai,
+    display: (text, busy, error, truncated, system) => pet.showChat(text, busy, error, truncated, system),
+    motionCues: () => pet.motionCues(),
+    playMotion: (keyword) => pet.playKeywordMotion(keyword)
+  })
   pet.setChatLifecycle?.({ cancel: () => petChat.cancel(), settingsChanged: () => petChat.settingsChanged() })
   const activeChats = new Map<string, ChatRequest>()
   const memoryJobs = new Map<ConKind, AbortController>()
@@ -701,6 +650,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             builtinId === 'custom' || isPetBuiltinId(builtinId)
               ? builtinId
               : 'blue'
+          if (settings.pet.builtinId !== 'custom') settings.pet.motions.enabled = false
         }
         if (petUpdate.size !== undefined) {
           if (!['sm', 'md', 'lg'].includes(petUpdate.size))
@@ -1451,51 +1401,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
 
   handle('plans:save-record', async (_event, input: PlanRecordInput) => {
     requireUnlocked(session)
-    if (!input || typeof input !== 'object' || !['advance', 'complete', 'edit'].includes(input.mode)) {
-      throw new Error(t("计划记录参数无效"))
-    }
-    const planId = cleanText(input.planId, 80)
-    const date = cleanText(input.date, 10)
-    if (!isValidDateStr(date)) throw new Error(t("日期格式无效"))
-    if (date > localDateKey()) throw new Error(t("不能提前操作未来计划"))
-    const note = typeof input.note === 'string' ? input.note.trim() : ''
-    const newProgress = typeof input.newProgress === 'string' ? input.newProgress.trim() : ''
-    if (note.length > MAX_PLAN_NOTE_LENGTH || newProgress.length > MAX_PLAN_NOTE_LENGTH) {
-      throw new Error(t("总结或单条推进内容不能超过 {0} 个字符", {"0": MAX_PLAN_NOTE_LENGTH}))
-    }
-    if (input.mode === 'advance' && !newProgress) throw new Error(t("请填写本次推进情况"))
-    await store.mutate((draft) => {
-      const plan = draft.plans.find((item) => item.id === planId)
-      if (!plan) throw new Error(t("计划不存在"))
-      let record = draft.checkins.find((item) => item.planId === planId && item.date === date)
-      if (!record && !occursOn(plan, date)) throw new Error(t("该日期不在此计划的执行范围内"))
-      if ((record?.updatedAt || undefined) !== (input.expectedUpdatedAt || undefined)) {
-        throw new Error(t("记录已被更新，请关闭后重新打开，以免覆盖新内容"))
-      }
-      if (input.mode === 'edit' && !record) throw new Error(t("计划记录不存在"))
-      if (input.mode !== 'edit' && record && ['done', 'skipped', 'cancelled'].includes(recordStatus(record))) {
-        throw new Error(t("该次计划已结束，请从计划记录中编辑内容或先恢复待办"))
-      }
-      const now = nextRecordTime(record?.updatedAt)
-      const progress = editProgress(input.progress, record?.progress || [], now)
-      if (newProgress) {
-        if (progress.length >= MAX_PROGRESS_ENTRIES) throw new Error(t("每次计划最多保留 {0} 条推进记录", {"0": MAX_PROGRESS_ENTRIES}))
-        progress.push({ id: randomId('progress-'), text: newProgress, createdAt: now, updatedAt: now })
-      }
-      if (!record) {
-        record = { id: randomId('checkin-'), planId, date, done: false }
-        draft.checkins.push(record)
-      }
-      record.progress = progress
-      record.note = note || undefined
-      record.updatedAt = now
-      if (input.mode === 'complete') {
-        record.done = true
-        record.status = 'done'
-        record.completedAt = now
-        record.completedDate = localDateKey(new Date(now))
-      }
-    })
+    await store.mutate((draft) => savePlanRecord(draft, input))
     broadcastState()
     return currentPublicState(store, session)
   })
@@ -1585,8 +1491,10 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     requireAuth(session)
     const ctx = buildPromptContext(store, session)
     const scope = store.get().settings.ai.dataScope
+    const system = buildChatSystemMessage(ctx, con)
+    const controls = replyActionPrompt({ plans: canControlPlans(ctx.settings, con), motions: pet.motionCues() })
     const messages = [
-      buildChatSystemMessage(ctx, con),
+      { ...system, content: [system.content, controls].filter(Boolean).join('\n\n') },
       ...memoryMessages(store.get(), con)
     ]
     const chat = store
@@ -1630,7 +1538,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     const con = validCon(conRaw)
     if (activeChats.size)
       return { error: t("已有对话正在生成，请等待或停止后再试") }
-    requireAuth(session)
+    const username = requireAuth(session)
     requireUnlocked(session)
     const text = cleanText(textRaw, 4000)
     if (!text) return { error: t("请输入问题") }
@@ -1678,8 +1586,10 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       role: item.role,
       content: item.content
     }))
+    const system = buildChatSystemMessage(ctx, con)
+    const controls = { plans: canControlPlans(ctx.settings, con), motions: pet.motionCues() }
     const messages = [
-      buildChatSystemMessage(ctx, con),
+      { ...system, content: [system.content, replyActionPrompt(controls)].filter(Boolean).join('\n\n') },
       ...memoryMessages(store.get(), con),
       ...history
     ]
@@ -1708,18 +1618,26 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             }
           }
         )
-        if (controller.signal.aborted || !session.username || session.locked)
+        const stillActive = (): boolean => !controller.signal.aborted && session.username === username && !session.locked
+        if (!stillActive())
           throw new Error(t("对话已停止"))
         const incomplete = ai.wasLastStreamIncomplete()
+        let result: { content: string; motion?: string } = { content: reply }
         await store.mutate((draft) => {
-          if (controller.signal.aborted || !session.username || session.locked)
-            return
+          if (!stillActive()) throw new Error(t("对话已停止"))
+          if (!incomplete) {
+            const motionCues = pet.motionCues()
+            result = applyReplyActions(draft, reply, {
+              plans: controls.plans && canControlPlans(draft.settings, con) && chatContextKey(draft, con) === userMessage.contextKey,
+              motions: JSON.stringify(controls.motions) === JSON.stringify(motionCues) ? motionCues : undefined
+            }, ctx.date)
+          }
           const replyMessage = {
             id: randomId('chat-'),
             role: 'assistant' as const,
             con,
             contextKey: userMessage.contextKey,
-            content: reply,
+            content: result.content,
             createdAt: new Date().toISOString(),
             truncated: incomplete || undefined
           }
@@ -1727,12 +1645,14 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           rememberExchange(draft, con, userMessage, replyMessage)
           trimConChat(draft, con)
         })
+        if (!stillActive()) throw new Error(t("对话已停止"))
+        if (result.motion) pet.playKeywordMotion(result.motion)
         broadcastState()
         void summarizeMemory(con, false)
         if (!event.sender.isDestroyed()) {
           event.sender.send('ai:done', {
             requestId,
-            text: reply,
+            text: result.content,
             state: currentPublicState(store, session)
           })
         }
@@ -1789,6 +1709,17 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     const result = await pet.chooseImage()
     if (result.ok) broadcastState()
     return result
+  })
+  handle('pet:choose-motion', async (_event, target: PetMotionTarget) => {
+    requireUnlocked(session)
+    const result = await pet.chooseMotion(target)
+    if (result.ok) broadcastState()
+    return result
+  })
+  handle('pet:update-motions', async (_event, update: PetMotionUpdate) => {
+    requireUnlocked(session)
+    await pet.updateMotions(update)
+    return currentPublicState(store, session)
   })
   handle('pet:context-menu', () => pet.contextMenu())
   handle('pet:drag-start', () => pet.dragStart())
