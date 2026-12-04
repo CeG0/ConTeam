@@ -32,6 +32,6 @@
 
 ## 合并与发布
 
-- 统一 Squash merge，合并后删除来源分支。
-- 发布：`develop` → `main` 的 PR，标题 `chore(release): vX.Y.Z`，合并后打标签 `vX.Y.Z`。
-- 受保护分支的合并冲突处理、发布与快照导入流程见 `CONTRIBUTING.md`。
+- `develop` 使用 Squash merge；`main` 使用 **Merge commit**（不要 Squash）。
+- 发布：`develop` → `main` 的 PR，标题 `chore(release): vX.Y.Z`，使用 Merge commit 合并，合并后打标签 `vX.Y.Z`。
+- 受保护分支的冲突处理、发布与快照导入流程见 `CONTRIBUTING.md`。

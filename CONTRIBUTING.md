@@ -70,13 +70,16 @@ git config --get core.hooksPath   # 应为 .husky/_
 - 目标 `develop`（发布/热修为 `main`）。
 - 提交与 PR 标题通过 commitlint。
 - CI 的 `ci`、`commitlint`、`pr-meta` 全部通过。
-- 使用 **Squash merge**，合并后自动删除来源分支。
+- 合并方式：`develop` 使用 **Squash merge**（保持线性历史）；`main` 使用 **Merge commit**（使 `develop` 保持在 `main` 的祖先链上）。合并后自动删除来源分支。
 
-## 受保护分支下的合并冲突
+## main 与 develop 的历史
 
-统一 Squash 会使 `main` 与 `develop` 的树内容一致但提交历史分叉。`develop → main` 的 PR 对双方各自新增的文件（如 `package.json`、`CONTRIBUTING.md`、`scripts/guard-git.mjs`）可能报 add/add 冲突。
+- `develop` 使用 Squash 合并，历史保持线性。
+- `main` 使用 Merge commit 合并；每次发布都会把 `develop` 纳入 `main` 的祖先链，因此后续 `develop → main` 不再产生 add/add 冲突。
+- `main` 不要求线性历史，也不要求分支必须最新；`develop` 两者都要求。
+- 发布后不需要把 `main` 合回 `develop`。
 
-**不要使用 GitHub 网页冲突编辑器**：它会尝试向受保护的 head 分支（`develop`）提交，被 Ruleset 拒绝。正确流程：
+如果仍遇到冲突（例如热修在 `main` 上产生了新提交），**不要**使用 GitHub 网页冲突编辑器（它会向受保护的 head 分支提交）。处理方式：
 
 ```bash
 git switch develop && git pull --ff-only
@@ -89,12 +92,12 @@ git commit -m "chore(repo): 合并 main 并同步 <name>"
 git push -u origin release/<name>
 ```
 
-关闭原 `develop → main` 的 PR，改用 `release/<name> → main` 的新 PR（`pr-meta` 允许 `release/*` 合入 `main`）。
+然后以 `release/<name> → main` 开 PR，并使用 **Merge commit** 合并。
 
 ## 发布
 
 1. 从 `develop` 切 `release/<version>`，更新版本号与 CHANGELOG。
-2. PR 到 `main`，标题 `chore(release): v<version>`，Squash 合并。
+2. PR 到 `main`，标题 `chore(release): v<version>`，使用 **Create a merge commit**（不要 Squash）。
 3. 在 `main` 上打标签并推送：
    ```bash
    git tag -a v<version> -m "ConTeam <version>"
@@ -108,7 +111,7 @@ git push -u origin release/<name>
 
 ## 热修
 
-从 `main` 切 `hotfix/<topic>`，PR 到 `main`，Squash 合并，必要时打标签；再用同一分支 PR 到 `develop`。
+从 `main` 切 `hotfix/<topic>`，PR 到 `main` 并使用 **Merge commit**，必要时打标签；再用同一分支 PR 到 `develop`（Squash）。
 
 ## 绕过钩子
 
@@ -140,4 +143,9 @@ npm run i18n:check && npm run typecheck && npm test && npm run build
 
 ## 治理
 
-服务器端规则由组织 Owner 在 GitHub Organization / Repository Settings → Rules 维护。组织级 Ruleset 的 Bypass list 为空，规则对包括管理员在内的所有人生效；只有主动修改/禁用规则本身才能绕过。仓库管理员无权禁用组织级规则。
+服务器端规则由组织 Owner 在 Repository Settings → Rules 维护：
+
+- `protect-develop`：禁删除/强推，要求 PR、`ci`/`commitlint`/`pr-meta` 检查、分支最新、线性历史；只允许 Squash。
+- `protect-main`：禁删除/强推，要求 PR 与 `ci`/`commitlint`/`pr-meta` 检查；只允许 Merge commit，不要求线性历史或分支最新。
+
+两个 Ruleset 的 Bypass list 均为空，规则对包括管理员在内的所有人生效；只有主动修改/禁用规则本身才能绕过。
