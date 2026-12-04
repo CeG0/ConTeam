@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/scripts/guard-git.mjs\"",
+            "timeout": 10,
+            "statusMessage": "检查 git 操作是否符合仓库规则"
+          }
+        ]
+      }
+    ]
+  }
+}

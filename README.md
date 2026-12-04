@@ -274,7 +274,7 @@ resources/              # 托盘/窗口图标（extraResources）
 
 V1.4.2 · 2026-12-01
 
-> 本地目录 `期望/` 与项目内 `.claude/` 仅保留在工作区，通过 `.git/info/exclude` 排除，不写入 `.gitignore`，也不会进入仓库或打包产物。
+> 本地目录 `期望/` 仅保留在工作区，通过 `.git/info/exclude` 排除；`.claude/settings.json` 纳入版本库以共享 Claude Code 的 git 守卫规则，个人配置 `.claude/settings.local.json` 已在 `.gitignore` 中忽略。
 
 ## V1.4.2 需求细化与验收
 
