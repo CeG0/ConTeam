@@ -1,4 +1,5 @@
 import type { AppLanguage } from './i18n'
+import type { HealthDayInput, HealthProfile, HealthRecordInput, WearableUpdate } from './healthTypes'
 import type {
   AiChatStartResult,
   AiDiagnostic,
@@ -156,6 +157,20 @@ export interface ConTeamApi {
     saveRecipe(input: RecipeInput): Promise<PublicState>
     saveBeacon(input: FoodBeaconInput): Promise<PublicState>
     chooseImage(): Promise<ChooseImageResult>
+  }
+  health: {
+    saveProfile(input: HealthProfile): Promise<PublicState>
+    saveReadings(input: HealthDayInput): Promise<PublicState>
+    saveRecord(input: HealthRecordInput): Promise<PublicState>
+    deleteRecord(id: string): Promise<PublicState>
+    importExam(): Promise<{ name: string; text: string } | undefined>
+    analyzeExam(id: string): Promise<PublicState>
+    configureWearable(input: WearableUpdate): Promise<PublicState>
+    connectOura(): Promise<{ callback: 'loopback' | 'paste' }>
+    finishOura(callbackUrl: string): Promise<PublicState>
+    disconnectOura(): Promise<{ revoked: boolean; state: PublicState }>
+    syncWearable(date: string): Promise<{ updated: number; state: PublicState }>
+    clearDeviceData(): Promise<PublicState>
   }
   reminders: {
     testDaily(): Promise<void>

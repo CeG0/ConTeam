@@ -1,13 +1,14 @@
 import { t } from "@shared/i18n"
 import { petName } from '@shared/petChat'
 import { APP_VERSION } from '@shared/version'
-import React, { useEffect, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useState } from 'react'
 import {
   Bell,
   Cat,
   Utensils,
   Eye,
   EyeOff,
+  HeartPulse,
   ListChecks,
   LockKeyhole,
   LogOut,
@@ -26,6 +27,9 @@ import { DietPage } from '../diet/DietPage'
 import type { ConKind } from '@shared/types'
 import { IconButton } from '../components/ui'
 import { NotificationCenter } from '../notifications/NotificationCenter'
+import { CON_LABELS } from '@shared/memory'
+
+const HealthPage = lazy(() => import('../health/HealthPage'))
 
 export function MainShell(): React.ReactElement {
   const state = useApp((store) => store.state)
@@ -187,6 +191,10 @@ export function MainShell(): React.ReactElement {
             <Utensils size={18} />
             <span>{t("饮食Con")}</span>
           </button>
+          <button type="button" className={view === 'health' ? 'active' : ''} onClick={() => switchView('health')}>
+            <HeartPulse size={18} />
+            <span>{t('健康Con')}</span>
+          </button>
         </nav>
 
         <div className="sidebar-pet-card">
@@ -229,19 +237,13 @@ export function MainShell(): React.ReactElement {
         <header className="topbar">
           <div className="topbar-title">
             <div>
-              <h1>
-                {view === 'economy'
-                  ? t("经济Con")
-                  : view === 'plans'
-                    ? t("计划Con")
-                    : t("饮食Con")}
-              </h1>
+              <h1>{CON_LABELS[view]}</h1>
               <p>
                 {view === 'economy'
                   ? t("资产、收支与市场观察")
                   : view === 'plans'
                     ? t("长期目标与每日执行复盘")
-                    : t("私藏食谱、美食信标与每日营养搭配")}
+                    : view === 'diet' ? t("私藏食谱、美食信标与每日营养搭配") : t('健康指标、就医记录与健康方案')}
               </p>
             </div>
             <span className="topbar-date">{todayLongCn()}</span>
@@ -319,8 +321,10 @@ export function MainShell(): React.ReactElement {
             <EconomyPage />
           ) : view === 'plans' ? (
             <PlansPage />
-          ) : (
+          ) : view === 'diet' ? (
             <DietPage />
+          ) : (
+            <Suspense fallback={<p className="muted">{t('正在加载…')}</p>}><HealthPage /></Suspense>
           )}
         </main>
       </div>

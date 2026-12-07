@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { t, setLanguage, getLanguage, normalizeLanguage, dateLabel, localizeGeneratedText, localizePromptKeys } from '../src/shared/i18n'
 vi.mock('../src/main/security', () => ({ decryptSecret: () => '', maskSecret: () => '' }))
-import { buildDerived } from '../src/main/portfolio'
+import { buildDerived, publicSettings } from '../src/main/portfolio'
 import { buildChatSystemMessage } from '../src/shared/prompts'
 import { ASSET_TYPE_LABELS } from '../src/renderer/src/lib/constants'
 import { completionSummary } from '../src/shared/planRecords'
@@ -87,8 +87,8 @@ it('localizes AI context previews while retaining user text and all context fiel
   setLanguage('en-US')
   const state = testState()
   state.settings.language = 'en-US'
-  const ctx = { date: '2026-12-01', username: 'Example', settings: { ...state.settings, ai: { ...state.settings.ai, hasKey: false } }, derived: buildDerived(state, new Date('2026-12-01T12:00:00')), assets: state.assets, transactions: state.transactions, snapshots: state.snapshots, plans: state.plans, checkins: state.checkins, diet: state.diet }
-  for (const con of ['economy', 'plans', 'diet'] as const) expect(buildChatSystemMessage(ctx, con).content).not.toMatch(/[\u3400-\u9fff]/)
+  const ctx = { date: '2026-12-01', username: 'Example', settings: publicSettings(state), derived: buildDerived(state, new Date('2026-12-01T12:00:00')), assets: state.assets, transactions: state.transactions, snapshots: state.snapshots, plans: state.plans, checkins: state.checkins, diet: state.diet, health: state.health }
+  for (const con of ['economy', 'plans', 'diet', 'health'] as const) expect(buildChatSystemMessage(ctx, con).content).not.toMatch(/[\u3400-\u9fff]/)
   const memory = buildMemorySummaryMessages('原始记忆', [])
   expect(memory[0].content).not.toMatch(/[\u3400-\u9fff]/)
   expect(JSON.parse(memory[1].content)).toEqual({ 'Previous summary': '原始记忆', 'New exchanges': [] })

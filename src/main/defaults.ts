@@ -1,7 +1,7 @@
 import type { AppState, PersistedData, Settings } from '../shared/types'
 import { defaultMemorySettings, emptyMemories } from '../shared/memory'
 
-export const SCHEMA_VERSION = 6
+export const SCHEMA_VERSION = 7
 
 export const FALLBACK_FX_RATES: Record<string, number> = {
   CNY: 1,
@@ -33,7 +33,8 @@ export function defaultSettings(): Settings {
         transactions: true,
         snapshots: true,
         planTitles: true,
-        history: true
+        history: true,
+        health: false
       }
     },
     pet: {
@@ -63,8 +64,10 @@ export function defaultSettings(): Settings {
       hideAmounts: false,
       hidePlans: false,
       hideAiChat: false,
-      hideAiAnalysis: false
+      hideAiAnalysis: false,
+      hideHealth: true
     },
+    wearable: { source: 'https', enabled: false, endpoint: '' },
     theme: 'light'
   }
 }
@@ -83,6 +86,7 @@ export function defaultState(): AppState {
     chatArchives: [],
     aiMemories: emptyMemories(),
     diet: { recipes: [], beacons: [], revisions: [] },
+    health: { profile: {}, days: [], records: [] },
     notifications: [],
     reminderLog: []
   }

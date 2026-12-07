@@ -29,6 +29,7 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
   const [weekdays, setWeekdays] = useState<number[]>(plan?.frequency.weekdays || [1, 3, 5])
   const [intervalDays, setIntervalDays] = useState(String(plan?.frequency.intervalDays || 2))
   const [priority, setPriority] = useState<PlanPriority>(plan?.priority || 'normal')
+  const [healthFollowUp, setHealthFollowUp] = useState<Plan['healthFollowUp']>(plan?.healthFollowUp)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -65,7 +66,8 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
         startDate,
         endDate: endDate || undefined,
         frequency,
-        priority
+        priority,
+        healthFollowUp: healthFollowUp || 'auto'
       })
       setState(next)
       showToast(plan ? t("计划已更新") : t("计划已创建"), 'success')
@@ -122,6 +124,14 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
         </Field>
         <Field label={t("描述（可选）")}>
           <TextArea value={description} onChange={setDescription} rows={2} placeholder={t("为什么做这件事，或执行细节")} />
+        </Field>
+        <Field label={t('完成后提醒添加健康记录')}>
+          <SelectInput value={healthFollowUp || ''} onChange={(value) => setHealthFollowUp((value || undefined) as Plan['healthFollowUp'])}>
+            <option value="">{t('按计划标题自动识别')}</option>
+            <option value="visit">{t('就医记录')}</option>
+            <option value="exam">{t('体检记录')}</option>
+            <option value="none">{t('关闭健康提醒')}</option>
+          </SelectInput>
         </Field>
         <div className="form-grid">
           <Field label={t("开始日期")}>

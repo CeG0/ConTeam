@@ -109,7 +109,8 @@ describe('AI data scope', () => {
             transactions: false,
             snapshots: true,
             planTitles: true,
-            history: false
+            history: false,
+            health: false
           }
         }
       })
@@ -130,7 +131,8 @@ describe('AI data scope', () => {
             transactions: true,
             snapshots: false,
             planTitles: false,
-            history: false
+            history: false,
+            health: false
           }
         }
       })
@@ -150,7 +152,8 @@ describe('AI data scope', () => {
             transactions: true,
             snapshots: true,
             planTitles: true,
-            history: true
+            history: true,
+            health: false
           }
         }
       })

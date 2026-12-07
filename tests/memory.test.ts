@@ -34,7 +34,8 @@ describe('bounded long term memory', () => {
     expect(config.dataAccess.diet).toEqual({
       economy: false,
       plans: false,
-      diet: true
+      diet: true,
+      health: false
     })
     expect(normalizeMemorySettings({ summaryEvery: 500 }).summaryEvery).toBe(50)
     expect(normalizeMemorySettings({ summaryEvery: NaN }).summaryEvery).toBe(10)
