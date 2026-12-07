@@ -171,7 +171,7 @@ export function TransactionModal({ onClose }: { onClose: () => void }): React.Re
         {error ? <div className="form-error">{localizeGeneratedText(error)}</div> : null}
         <p className="form-tip">
           {t(
-            '关联账户后按本次汇率调整余额，删除流水会撤销对应变动。补记只影响当前余额与今日快照。旧版及仅记账流水不调整余额。'
+            '关联账户后按本次汇率调整余额，资产变化归入所选日期。删除流水会撤销对应变动。仅记账流水只计入收支统计。'
           )}
         </p>
       </div>

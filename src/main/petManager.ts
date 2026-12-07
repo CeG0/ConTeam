@@ -454,7 +454,7 @@ export class PetManager {
       locked: this.locked,
       paused: this.locked || !this.visible,
       hideAmounts: privacy.hideAmounts,
-      hideAiChat: privacy.hideAiChat
+      hideAiChat: privacy.hideAiChat || (associatedPetCon(pet) === 'health' && privacy.hideHealth)
     }
   }
 
@@ -516,12 +516,12 @@ export class PetManager {
           tone: 'success'
         }
       }
-    } else if (con === 'diet') {
+    } else if (con === 'diet' || con === 'health') {
       bubble = {
         id: bubbleId(),
-        title: t('饮食Con'),
-        text: t('看看食谱和美食信标，或聊聊今天吃什么。'),
-        actions: [{ id: 'open-main', label: t('饮食Con'), kind: 'open-main' }],
+        title: con === 'diet' ? t('饮食Con') : t('健康Con'),
+        text: con === 'diet' ? t('看看食谱和美食信标，或聊聊今天吃什么。') : t('打开健康 Con 查看个人指标与记录。'),
+        actions: [{ id: 'open-main', label: con === 'diet' ? t('饮食Con') : t('健康Con'), kind: 'open-main' }],
         autoHideMs: 12_000,
         tone: 'info'
       }

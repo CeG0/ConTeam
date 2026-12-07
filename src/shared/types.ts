@@ -1,4 +1,5 @@
 import type { AppLanguage } from './i18n'
+import type { HealthFollowUp, HealthState, PublicWearableSettings, WearableSettings } from './healthTypes'
 export type CurrencyCode = 'USD' | 'CNY' | 'GBP' | 'HKD' | 'EUR' | 'CUSTOM'
 export type AssetType = 'savings' | 'realestate' | 'investment'
 export type Market = 'sh' | 'sz' | 'bj' | 'hk' | 'us' | 'of'
@@ -9,7 +10,7 @@ export type Theme = 'light' | 'dark'
 export type PlanKind = 'long' | 'daily'
 export type FrequencyType = 'once' | 'daily' | 'weekly' | 'interval'
 export type TransactionType = 'expense' | 'income'
-export type ConKind = 'economy' | 'plans' | 'diet'
+export type ConKind = 'economy' | 'plans' | 'diet' | 'health'
 
 export interface AiMemorySettings {
   enabled: boolean
@@ -69,7 +70,7 @@ export type AnalysisKind = 'daily' | 'charts' | 'details'
 export type PlanPriority = 'low' | 'normal' | 'high'
 export type OccurrenceStatus = 'done' | 'skipped' | 'cancelled' | 'postponed'
 export type PlanItemStatus = 'pending' | OccurrenceStatus
-export type NotificationKind = 'daily-review' | 'task' | 'economy' | 'system'
+export type NotificationKind = 'daily-review' | 'task' | 'economy' | 'health' | 'system'
 
 export interface CustomCurrency {
   code: string
@@ -90,6 +91,7 @@ export interface AiDataScope {
   snapshots: boolean
   planTitles: boolean
   history: boolean
+  health: boolean
 }
 
 export interface AiSettings {
@@ -133,7 +135,7 @@ export interface PetSettings {
   x?: number
   y?: number
   mode: PetMode
-  activeMode: 'economy' | 'plan' | 'diet'
+  activeMode: 'economy' | 'plan' | 'diet' | 'health'
   periodicReminder: boolean
   motions: PetMotions
 }
@@ -167,7 +169,7 @@ export interface ReminderSettings {
   maxPerTaskPerDay: number
 }
 
-export const PRIVACY_SETTINGS = ['hideAmounts', 'hidePlans', 'hideAiChat', 'hideAiAnalysis'] as const
+export const PRIVACY_SETTINGS = ['hideAmounts', 'hidePlans', 'hideAiChat', 'hideAiAnalysis', 'hideHealth'] as const
 export type PrivacySetting = (typeof PRIVACY_SETTINGS)[number]
 export type PrivacySettings = Record<PrivacySetting, boolean>
 
@@ -181,11 +183,13 @@ export interface Settings {
   pet: PetSettings
   reminders: ReminderSettings
   privacy: PrivacySettings
+  wearable: WearableSettings
   theme: Theme
 }
 
-export interface PublicSettings extends Omit<Settings, 'ai'> {
+export interface PublicSettings extends Omit<Settings, 'ai' | 'wearable'> {
   ai: PublicAiSettings
+  wearable: PublicWearableSettings
 }
 
 export interface Quote {
@@ -264,6 +268,7 @@ export interface Transaction {
   currency: string
   amountCNY: number
   createdAt: string
+  postedDate?: string
   /** 缺省表示历史或仅记账流水；不回放历史扣款 */
   accountId?: string
   accountName?: string
@@ -275,6 +280,7 @@ export interface Snapshot {
   byTypeCNY: Record<AssetType, number>
   byAssetCNY: Record<string, number>
   createdAt: string
+  carriedForward?: boolean
 }
 
 export interface PlanFrequency {
@@ -294,6 +300,7 @@ export interface Plan {
   endDate?: string
   frequency: PlanFrequency
   priority?: PlanPriority
+  healthFollowUp?: HealthFollowUp | 'none'
   cancelledFrom?: string
   createdAt: string
   archived: boolean
@@ -364,7 +371,7 @@ export interface AppNotification {
   readAt?: string
   deliveredAt?: string
   snoozedUntil?: string
-  page?: 'economy' | 'plans' | 'settings'
+  page?: 'economy' | 'plans' | 'health' | 'settings'
   dedupeKey?: string
   planId?: string
   date?: string
@@ -409,6 +416,7 @@ export interface AppState {
   chatArchives: ChatArchive[]
   aiMemories: Record<ConKind, AiMemory>
   diet: DietState
+  health: HealthState
   notifications: AppNotification[]
   reminderLog: ReminderLogEntry[]
 }
@@ -515,6 +523,7 @@ export interface PublicState {
   chatArchives: ChatArchive[]
   aiMemories: Record<ConKind, AiMemory>
   diet: DietState
+  health: HealthState
   notifications: AppNotification[]
   derived: DerivedSummary
 }
@@ -706,7 +715,7 @@ export interface AiStreamError {
 }
 
 export interface NavigatePayload {
-  page: 'economy' | 'plans' | 'diet' | 'settings'
+  page: ConKind | 'settings'
   tab?:
     | 'overview'
     | 'charts'
@@ -715,6 +724,7 @@ export interface NavigatePayload {
     | 'ai'
     | 'currency'
     | 'pet'
+    | 'wearable'
     | 'reminders'
     | 'data'
   dialog?: 'transaction' | 'asset' | 'plan'
@@ -805,4 +815,5 @@ export interface PlanUpsertInput {
   endDate?: string
   frequency: PlanFrequency
   priority?: PlanPriority
+  healthFollowUp?: Plan['healthFollowUp'] | 'auto'
 }

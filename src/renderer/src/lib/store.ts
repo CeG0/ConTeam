@@ -18,6 +18,7 @@ export type SettingsTab =
   | 'privacy'
   | 'currency'
   | 'pet'
+  | 'wearable'
   | 'reminders'
   | 'data'
   | 'about'

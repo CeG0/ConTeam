@@ -33,7 +33,8 @@ function settings(overrides: Partial<PublicSettings> = {}): PublicSettings {
         transactions: true,
         snapshots: true,
         planTitles: true,
-        history: false
+        history: false,
+        health: false
       }
     },
     pet: {
@@ -57,7 +58,8 @@ function settings(overrides: Partial<PublicSettings> = {}): PublicSettings {
       minGapMinutes: 60,
       maxPerTaskPerDay: 2
     },
-    privacy: { hideAmounts: false, hidePlans: false, hideAiChat: false, hideAiAnalysis: false },
+    privacy: { hideAmounts: false, hidePlans: false, hideAiChat: false, hideAiAnalysis: false, hideHealth: true },
+    wearable: { source: 'https', enabled: false, endpoint: '', hasToken: false },
     theme: 'light',
     ...overrides
   }

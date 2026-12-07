@@ -5,11 +5,13 @@ import { t } from "@shared/i18n"
 import { CON_KINDS, CON_LABELS } from '@shared/memory'
 import { MemorySettings } from './MemorySettings'
 import { PetMotionSettings } from './PetMotionSettings'
+import { WearableSettings } from './WearableSettings'
 import { LANGUAGES, type AppLanguage } from '@shared/i18n'
 import React, { useEffect, useState, useRef } from 'react'
 import {
   Bell,
   Cat,
+  Watch,
   Coins,
   Database,
   Info,
@@ -58,6 +60,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
   { id: 'privacy', get label() { return t("隐私与数据") }, icon: <ShieldCheck size={16} /> },
   { id: 'currency', get label() { return t("货币与汇率") }, icon: <Coins size={16} /> },
   { id: 'pet', get label() { return t("桌宠") }, icon: <Cat size={16} /> },
+  { id: 'wearable', get label() { return t('可穿戴同步') }, icon: <Watch size={16} /> },
   { id: 'reminders', get label() { return t("提醒") }, icon: <Bell size={16} /> },
   { id: 'data', get label() { return t("数据") }, icon: <Database size={16} /> },
   { id: 'about', get label() { return t("关于") }, icon: <Info size={16} /> }
@@ -151,6 +154,7 @@ export function SettingsModal({
           ) : null}
           {tab === 'currency' ? <CurrencyTab patch={patch} /> : null}
           {tab === 'pet' ? <PetTab showToast={showToast} /> : null}
+          {tab === 'wearable' ? <WearableSettings /> : null}
           {tab === 'reminders' ? (
             <RemindersTab patch={patch} showToast={showToast} />
           ) : null}
@@ -741,7 +745,8 @@ function PrivacyTab({
       key: 'history',
       label: t("聊天历史"),
       hint: t("最近 12 条权限兼容的本 Con 消息；关闭后不发送历史或长期摘要")
-    }
+    },
+    { key: 'health', label: t('健康数据'), hint: t('授权后，允许的 Con 可以读取个人参数、指标和健康记录。') }
   ]
 
   const updateScope = async (
@@ -814,7 +819,8 @@ function PrivacyTab({
           ['hideAmounts', t('隐藏金额')],
           ['hidePlans', t('模糊计划列表标题')],
           ['hideAiChat', t('隐藏 AI 对话内容')],
-          ['hideAiAnalysis', t('隐藏 AI 分析内容')]
+          ['hideAiAnalysis', t('隐藏 AI 分析内容')],
+          ['hideHealth', t('隐藏健康数据')]
         ] as const).map(([key, label]) => (
           <div className="settings-row" key={key}>
             <strong>{label}</strong>

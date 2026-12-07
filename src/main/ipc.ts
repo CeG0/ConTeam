@@ -100,6 +100,10 @@ import {
   removeTransaction
 } from '../shared/ledger'
 import { DIET_IMAGE_MAX_BYTES, saveRecipe, saveBeacon } from '../shared/diet'
+import { buildPortfolioHistory } from '../shared/portfolioHistory'
+import { registerHealthIpc } from './healthIpc'
+import { normalizeHealth, normalizeWearable } from '../shared/health'
+import { sanitizeStateForBackup } from '../shared/backup'
 import {
   CON_KINDS,
   chatContextKey,
@@ -109,7 +113,7 @@ import {
   normalizeMemorySettings,
   rememberExchange
 } from '../shared/memory'
-import { sendToAll, navigateMain, showMain } from './windows'
+import { getMainWindow, sendToAll, navigateMain, showMain } from './windows'
 
 export interface SessionState {
   username: string | null
@@ -164,17 +168,19 @@ function buildPromptContext(
 ): PromptContext {
   const state = store.get()
   const username = requireAuth(session)
+  const history = buildPortfolioHistory(state.snapshots, state.transactions)
   return {
     date: localDateKey(),
     username,
     settings: publicSettings(state),
-    derived: buildDerived(state),
+    derived: buildDerived(state, new Date(), history),
     assets: state.assets,
     transactions: state.transactions,
-    snapshots: state.snapshots,
+    snapshots: history,
     plans: state.plans,
     checkins: state.checkins,
-    diet: state.diet
+    diet: state.diet,
+    health: state.health
   }
 }
 
@@ -265,6 +271,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     if (
       !settings.ai.memory.enabled ||
       !settings.ai.dataScope.history ||
+      (con === 'health' && !settings.ai.dataScope.health) ||
       !settings.ai.consentAt ||
       !settings.ai.apiKeyEnc
     ) {
@@ -352,10 +359,10 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   }
 
   const broadcastState = (): void => {
-    if (!session.username) return
+    if (!session.username || session.locked) return
     try {
-      const state = buildPublicState(store.get(), session.username)
-      sendToAll('state:changed', state)
+      const window = getMainWindow()
+      if (window) window.webContents.send('state:changed', buildPublicState(store.get(), session.username))
       pet.pushRuntime()
     } catch (error) {
       console.error('[ipc] broadcast state failed:', error)
@@ -374,6 +381,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   const lockSession = (): void => {
     if (!session.username || session.locked) return
     session.locked = true
+    stopHealthWork()
     petChat.cancel()
     for (const request of activeChats.values()) request.controller.abort()
     for (const controller of memoryJobs.values()) controller.abort()
@@ -392,6 +400,15 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       return handler(event, ...args)
     })
   }
+
+  const stopHealthWork = registerHealthIpc({
+    handle,
+    store,
+    requireUnlocked: () => requireUnlocked(session),
+    isUnlocked: () => Boolean(session.username) && !session.locked,
+    publicState: () => currentPublicState(store, session),
+    broadcast: broadcastState
+  })
 
   const ensureDailyAnalysis = (): void => {
     const state = store.get()
@@ -585,7 +602,8 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             'transactions',
             'snapshots',
             'planTitles',
-            'history'
+            'history',
+            'health'
           ] as const) {
             if (update.ai.dataScope[key] !== undefined) {
               settings.ai.dataScope[key] = Boolean(update.ai.dataScope[key])
@@ -627,6 +645,10 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           })
         if (privacyChanged || update.ai.consent === false)
           draft.aiMemories = emptyMemories()
+        if (privacyChanged || update.ai.consent === false || update.ai.baseUrl !== undefined ||
+            update.ai.model !== undefined || update.ai.apiKey !== undefined || update.ai.clearKey) {
+          stopHealthWork()
+        }
         if (
           privacyChanged ||
           update.ai.consent === false ||
@@ -663,7 +685,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           settings.pet.mode = petUpdate.mode
         }
         if (petUpdate.activeMode !== undefined) {
-          if (!['economy', 'plan', 'diet'].includes(petUpdate.activeMode))
+          if (!['economy', 'plan', 'diet', 'health'].includes(petUpdate.activeMode))
             throw new Error(t("桌宠模式无效"))
           settings.pet.activeMode = petUpdate.activeMode
         }
@@ -789,6 +811,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   })
 
   handle('auth:logout', async () => {
+    stopHealthWork()
     petChat.cancel()
     for (const controller of memoryJobs.values()) controller.abort()
     for (const request of activeChats.values()) request.controller.abort()
@@ -868,7 +891,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
 
   // ---------- state ----------
   handle('state:get', () => {
-    if (!session.username) return null
+    if (!session.username || session.locked) return null
     return currentPublicState(store, session)
   })
 
@@ -1072,6 +1095,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       throw new Error(t("交易类型无效"))
     const amount = validNumber(input.amount, 0.01)
     const state = store.get()
+    const now = new Date()
     const transaction = {
       id: randomId('tx-'),
       date: input.date,
@@ -1082,11 +1106,12 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       currency: displayCode(state.settings),
       amountCNY: displayToCNY(amount, state.settings),
       accountId: cleanText(input.accountId, 100) || undefined,
-      createdAt: new Date().toISOString()
+      createdAt: now.toISOString(),
+      postedDate: localDateKey(now)
     }
     await store.mutate((draft) => {
       recordTransaction(draft, transaction)
-      syncPortfolio(draft)
+      syncPortfolio(draft, now)
     })
     broadcastState()
     return currentPublicState(store, session)
@@ -1309,6 +1334,9 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           input.priority === 'normal'
             ? input.priority
             : existing?.priority || 'normal',
+        healthFollowUp: input.healthFollowUp === 'auto' ? undefined
+          : input.healthFollowUp === 'visit' || input.healthFollowUp === 'exam' || input.healthFollowUp === 'none'
+          ? input.healthFollowUp : existing?.healthFollowUp,
         cancelledFrom: existing?.cancelledFrom,
         createdAt: existing?.createdAt || new Date().toISOString(),
         archived: existing?.archived || false
@@ -1326,6 +1354,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     await store.mutate((draft) => {
       draft.plans = draft.plans.filter((item) => item.id !== id)
       draft.checkins = draft.checkins.filter((item) => item.planId !== id)
+      draft.notifications = draft.notifications.filter((item) => item.kind !== 'health' || item.planId !== id)
     })
     broadcastState()
     return currentPublicState(store, session)
@@ -1488,7 +1517,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
 
   handle('ai:preview-context', (_event, conRaw?: ConKind) => {
     const con = validCon(conRaw)
-    requireAuth(session)
+    requireUnlocked(session)
     const ctx = buildPromptContext(store, session)
     const scope = store.get().settings.ai.dataScope
     const system = buildChatSystemMessage(ctx, con)
@@ -1766,7 +1795,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   handle('app:navigate', async (_event, payload: NavigatePayload) => {
     if (
       !payload ||
-      !['economy', 'plans', 'diet', 'settings'].includes(payload.page)
+      ![...CON_KINDS, 'settings'].includes(payload.page)
     ) {
       throw new Error(t("页面参数无效"))
     }
@@ -1828,18 +1857,12 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   handle('app:export-data', async () => {
     requireUnlocked(session)
     try {
-      const state = store.get()
-      const safeSettings: Settings = {
-        ...state.settings,
-        ai: { ...state.settings.ai }
-      }
-      delete safeSettings.ai.apiKeyEnc
       const payload = {
         schemaVersion: SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         app: 'ConTeam',
         version: APP_VERSION,
-        data: { ...state, settings: safeSettings }
+        data: sanitizeStateForBackup(store.get())
       }
       const result = await dialog.showSaveDialog({
         title: t("导出 ConTeam 数据"),
@@ -1891,6 +1914,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         throw new Error(t("备份数据版本不受当前应用支持"))
       for (const controller of memoryJobs.values()) controller.abort()
       for (const request of activeChats.values()) request.controller.abort()
+      stopHealthWork()
       reports.clear()
       petChat.cancel(); pet.clearBubble()
       const imported = data as unknown as Partial<AppState>
@@ -1916,7 +1940,16 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         reminders: {
           ...current.settings.reminders,
           ...(imported.settings?.reminders || {})
-        }
+        },
+        wearable: normalizeWearable({
+          source: imported.settings?.wearable?.source || 'https',
+          endpoint: imported.settings?.wearable?.endpoint || '',
+          enabled: false,
+          oura: imported.settings?.wearable?.oura ? {
+            clientId: imported.settings.wearable.oura.clientId,
+            redirectUri: imported.settings.wearable.oura.redirectUri
+          } : undefined
+        })
       }
       if (!importedSettings.ai.apiKeyEnc && currentKey) {
         importedSettings.ai.apiKeyEnc = currentKey
@@ -1947,6 +1980,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         chatArchives: (imported.chatArchives || []) as AppState['chatArchives'],
         aiMemories: imported.aiMemories || emptyMemories(),
         diet: imported.diet || { recipes: [], beacons: [], revisions: [] },
+        health: normalizeHealth(imported.health),
         notifications: (imported.notifications ||
           []) as AppState['notifications'],
         reminderLog: (imported.reminderLog || []) as AppState['reminderLog']
@@ -2025,6 +2059,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     try {
       for (const controller of memoryJobs.values()) controller.abort()
       for (const request of activeChats.values()) request.controller.abort()
+      stopHealthWork()
       reports.clear()
       petChat.cancel(); pet.clearBubble()
       await backups.restore(cleanText(name, 80))

@@ -8,6 +8,7 @@ import type {
 } from '../shared/types'
 import { buildPlanSummary, localDateKey } from '../shared/plans'
 import { cnyToDisplay, displayCode, rateToCNY, round2 } from '../shared/money'
+import { buildPortfolioHistory } from '../shared/portfolioHistory'
 import { decryptSecret, maskSecret } from './security'
 
 export function revaluateAssets(state: AppState): void {
@@ -45,7 +46,7 @@ export function upsertTodaySnapshot(state: AppState, now = new Date()): Snapshot
       investment: round2(byType.investment)
     },
     byAssetCNY: byAsset,
-    createdAt: new Date().toISOString()
+    createdAt: now.toISOString()
   }
   const index = state.snapshots.findIndex((item) => item.date === today)
   if (index >= 0) state.snapshots[index] = snapshot
@@ -59,7 +60,11 @@ export function syncPortfolio(state: AppState, now = new Date()): void {
   upsertTodaySnapshot(state, now)
 }
 
-export function buildDerived(state: AppState, now = new Date()): DerivedSummary {
+export function buildDerived(
+  state: AppState,
+  now = new Date(),
+  history = buildPortfolioHistory(state.snapshots, state.transactions)
+): DerivedSummary {
   const today = localDateKey(now)
   const settings = state.settings
   const byType = { savings: 0, realestate: 0, investment: 0 }
@@ -83,9 +88,7 @@ export function buildDerived(state: AppState, now = new Date()): DerivedSummary 
   const expenseCNY = expense.reduce((sum, item) => sum + item.amountCNY, 0)
   const incomeCNY = income.reduce((sum, item) => sum + item.amountCNY, 0)
 
-  const baseline = [...state.snapshots]
-    .filter((item) => item.date < today)
-    .sort((a, b) => b.date.localeCompare(a.date))[0]
+  const baseline = history.filter((item) => item.date < today).at(-1)
 
   const changeCNY = baseline ? round2(totalCNY - baseline.totalCNY) : 0
   const changeDisplay = cnyToDisplay(changeCNY, settings)
@@ -142,9 +145,18 @@ function buildCategoryDelta(
 
 export function publicSettings(state: AppState): PublicSettings {
   const { apiKeyEnc, ...aiRest } = state.settings.ai
+  const { tokenEnc, oura, ...wearable } = state.settings.wearable
   const plain = decryptSecret(apiKeyEnc)
   return {
     ...state.settings,
+    wearable: {
+      ...wearable,
+      hasToken: Boolean(tokenEnc),
+      oura: oura ? {
+        clientId: oura.clientId, redirectUri: oura.redirectUri,
+        hasSecret: Boolean(oura.clientSecretEnc), connected: Boolean(oura.tokensEnc)
+      } : undefined
+    },
     ai: {
       ...aiRest,
       hasKey: Boolean(apiKeyEnc),
@@ -154,12 +166,13 @@ export function publicSettings(state: AppState): PublicSettings {
 }
 
 export function buildPublicState(state: AppState, username: string, now = new Date()): PublicState {
+  const history = buildPortfolioHistory(state.snapshots, state.transactions)
   return {
     username,
     settings: publicSettings(state),
     assets: state.assets,
     transactions: state.transactions,
-    snapshots: state.snapshots,
+    snapshots: history,
     plans: state.plans,
     checkins: state.checkins,
     analyses: state.analyses,
@@ -167,7 +180,8 @@ export function buildPublicState(state: AppState, username: string, now = new Da
     chatArchives: state.chatArchives,
     aiMemories: state.aiMemories,
     diet: state.diet,
+    health: state.health,
     notifications: state.notifications,
-    derived: buildDerived(state, now)
+    derived: buildDerived(state, now, history)
   }
 }

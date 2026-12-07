@@ -1,6 +1,7 @@
 import { t } from "./i18n"
 import type { AppState, Asset, Transaction } from './types'
 import { round2 } from './money'
+import { adjustSnapshotBalance, transactionBalanceChange, transactionPostingDate } from './portfolioHistory'
 
 function accountFor(state: AppState, id: string): Asset {
   const account = state.assets.find((item) => item.id === id)
@@ -57,6 +58,16 @@ export function removeTransaction(
     if (balance > 1e15) throw new Error(t("账户余额超出支持范围"))
     account.amountCNY = balance
     account.updatedAt = now.toISOString()
+    const posted = transactionPostingDate(transaction)
+    if (posted) {
+      // Snapshots on and after posting include the adjustment being undone.
+      const change = -transactionBalanceChange(transaction)
+      state.snapshots = state.snapshots.map((snapshot) =>
+        snapshot.date >= posted && Object.hasOwn(snapshot.byAssetCNY || {}, account.id)
+          ? adjustSnapshotBalance(snapshot, account.id, change)
+          : snapshot
+      )
+    }
   }
   state.transactions = state.transactions.filter((item) => item.id !== id)
 }
