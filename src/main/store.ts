@@ -17,8 +17,9 @@ import { ensureDataDirs, paths } from './paths'
 import { getDateTimeStamp } from './date'
 import { readJsonFile, writeJsonAtomic } from './util'
 import { migratePersistedData } from './migrations'
-import { normalizeMemories, normalizeMemorySettings } from '../shared/memory'
+import { CON_KINDS, normalizeMemories, normalizeMemorySettings } from '../shared/memory'
 import { normalizeDiet } from '../shared/diet'
+import { normalizeHealth, normalizeWearable } from '../shared/health'
 import { normalizeLanguage, setLanguage } from '../shared/i18n'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { normalizePetMotions } from '../shared/petMotions'
@@ -46,7 +47,8 @@ function mergeSettings(
     },
     pet: { ...base.pet, ...(raw.pet || {}) },
     reminders: { ...base.reminders, ...(raw.reminders || {}) },
-    privacy: { ...base.privacy, ...(raw.privacy || {}) }
+    privacy: { ...base.privacy, ...(raw.privacy || {}) },
+    wearable: normalizeWearable(raw.wearable)
   }
   merged.pet.name = typeof merged.pet.name === 'string' ? merged.pet.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, PET_NAME_LIMIT) : ''
   merged.pet.systemPrompt = typeof merged.pet.systemPrompt === 'string' ? merged.pet.systemPrompt.trim().slice(0, PET_PROMPT_LIMIT) : ''
@@ -67,7 +69,7 @@ function mergeSettings(
   if (!['sm', 'md', 'lg'].includes(merged.pet.size)) merged.pet.size = 'md'
   if (!['auto', 'economy', 'plan'].includes(merged.pet.mode))
     merged.pet.mode = 'auto'
-  if (!['economy', 'plan', 'diet'].includes(merged.pet.activeMode))
+  if (!['economy', 'plan', 'diet', 'health'].includes(merged.pet.activeMode))
     merged.pet.activeMode = 'economy'
   if (
     merged.customCurrency &&
@@ -94,7 +96,8 @@ function mergeSettings(
     'transactions',
     'snapshots',
     'planTitles',
-    'history'
+    'history',
+    'health'
   ] as const) {
     merged.ai.dataScope[key] = Boolean(merged.ai.dataScope[key])
   }
@@ -137,7 +140,7 @@ function normalizeChatMessages(raw: unknown): ChatMessage[] {
     .slice(-600)
     .map((item) => ({
       ...item,
-      con: ['economy', 'plans', 'diet'].includes(item.con || '')
+      con: item.con && CON_KINDS.includes(item.con)
         ? item.con
         : 'economy'
     }))
@@ -195,6 +198,7 @@ function normalizeState(raw: Partial<PersistedData> | null): AppState {
     chatArchives: normalizeChatArchives(raw.chatArchives),
     aiMemories: normalizeMemories(raw.aiMemories),
     diet: normalizeDiet(raw.diet),
+    health: normalizeHealth(raw.health),
     notifications: Array.isArray(raw.notifications)
       ? raw.notifications.filter((item) => item && item.id).slice(-200)
       : [],

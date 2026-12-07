@@ -5,7 +5,7 @@ import type { EChartsCoreOption } from 'echarts/core'
 import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 import { formatDateTime } from '../lib/format'
-import { cnyToDisplay, formatCurrency } from '@shared/money'
+import { cnyToDisplay, formatCurrency, round2 } from '@shared/money'
 import { addDays, localDateKey } from '@shared/plans'
 import { categoryLabel, transactionCategories } from '@shared/categories'
 import { Button, Card, EmptyState, Field, SelectInput, Segmented } from '../components/ui'
@@ -66,14 +66,15 @@ export default function ChartsTab(): React.ReactElement {
     formatCurrency(cnyToDisplay(cny, state.settings), code, custom)
   const changes = snapshots.map((s) => {
     const index = all.indexOf(s)
-    return index > 0 ? s.totalCNY - all[index - 1].totalCNY : null
+    return index > 0 ? round2(s.totalCNY - all[index - 1].totalCNY) : null
   })
   const labels = snapshots.map((s) => dateLabel(s.date, { month: 'short', day: 'numeric' }))
   const categories = transactionCategories(state.transactions, transactionType, from, today)
 
   const timeOption = (
     mode: ChartMode,
-    series: Array<{ name: string; values: Array<number | null> }>
+    series: Array<{ name: string; values: Array<number | null> }>,
+    signedBars = false
   ): EChartsCoreOption =>
     ({
       color: palette,
@@ -104,7 +105,12 @@ export default function ChartsTab(): React.ReactElement {
       series: series.map((s) => ({
         name: s.name,
         type: mode === 'bar' ? 'bar' : 'line',
-        data: s.values.map((v) => (v === null ? null : cnyToDisplay(v, state.settings))),
+        data: s.values.map((v) => {
+          if (v === null) return null
+          const value = cnyToDisplay(v, state.settings)
+          if (mode !== 'bar' || !signedBars) return value
+          return { value, itemStyle: { color: v > 0 ? '#dc3545' : v < 0 ? '#168855' : '#858c99' } }
+        }),
         smooth: mode === 'line',
         showSymbol: mode === 'points',
         symbolSize: 6,
@@ -277,7 +283,7 @@ export default function ChartsTab(): React.ReactElement {
           <PrivacyScope scopeId="charts:change">
             <Card
               title={t('每日资产变化')}
-              subtitle={t('较上一个快照的变化；缺失基准不补零。')}
+              subtitle={t('按所选日期归入关联收支，红柱为增加，绿柱为减少。')}
               actions={
                 <>
                   <ChartChoice
@@ -291,7 +297,7 @@ export default function ChartsTab(): React.ReactElement {
             >
               <PrivateRegion>
                 <EChart
-                  option={timeOption(changeMode, [{ name: t('日变化'), values: changes }])}
+                  option={timeOption(changeMode, [{ name: t('日变化'), values: changes }], true)}
                   height={220}
                 />
               </PrivateRegion>
@@ -315,7 +321,7 @@ export default function ChartsTab(): React.ReactElement {
                     <PrivacyScope key={s.date} scopeId={`charts:snapshot:${s.date}`}>
                       <tr>
                         <td>
-                          {s.date}
+                          {s.date}{s.carriedForward ? ` · ${t('按最近快照补记')}` : ''}
                           <PrivacyEye label={t('{0} 快照', { '0': s.date })} />
                         </td>
                         {[

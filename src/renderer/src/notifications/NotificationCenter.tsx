@@ -51,8 +51,8 @@ export function NotificationCenter({
     }
     if (page === 'economy') {
       setView('economy')
-    } else if (page === 'plans') {
-      setView('plans')
+    } else if (page === 'plans' || page === 'health') {
+      setView(page)
     } else if (page === 'settings') {
       openModal({ kind: 'settings' })
     }

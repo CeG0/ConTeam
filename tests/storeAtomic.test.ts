@@ -119,7 +119,7 @@ it('preserves the privacy of older profiles while allowing new categories to be 
   legacy.settings.privacy = { hideAmounts: true }
   await store.replaceAll(legacy)
   expect(store.get().settings.privacy).toEqual({
-    hideAmounts: true, hidePlans: false, hideAiChat: true, hideAiAnalysis: true
+    hideAmounts: true, hidePlans: false, hideAiChat: true, hideAiAnalysis: true, hideHealth: true
   })
   await store.mutate((draft) => { draft.settings.privacy.hideAiChat = false })
   await store.replaceAll(structuredClone(store.get()) as any)

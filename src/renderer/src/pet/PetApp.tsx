@@ -121,7 +121,7 @@ export function PetApp(): React.ReactElement {
       : visible?.text || ''
   const chatHidden = chat && runtime.hideAiChat && !visible.system && !visible.error && !visible.busy
   const text = !chat && runtime.hideAmounts ? ownedText.replace(/\d/g, '•') : ownedText
-  const modeLabel = runtime.locked ? t('已锁定') : runtime.mode === 'plan' ? t('计划') : runtime.mode === 'diet' ? t('饮食') : t('经济')
+  const modeLabel = runtime.locked ? t('已锁定') : runtime.mode === 'plan' ? t('计划') : runtime.mode === 'diet' ? t('饮食') : runtime.mode === 'health' ? t('健康') : t('经济')
   const returnToIdle = (): void => {
     setRestMotion(actionImages?.idle ? { kind: 'idle', play: 0 } : undefined)
   }

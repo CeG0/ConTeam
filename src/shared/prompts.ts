@@ -14,6 +14,8 @@ import type {
 import type { ReportData } from './reportTypes'
 import { completionSummary } from './planRecords'
 import { cnyToDisplay, displayCode, formatCNY, formatPercent } from './money'
+import type { HealthState } from './healthTypes'
+import { healthAdvisorRole, healthContext } from './healthPrompt'
 
 export interface AiMessage {
   role: 'system' | 'user' | 'assistant'
@@ -31,6 +33,7 @@ export interface PromptContext {
   plans: Plan[]
   checkins: Checkin[]
   diet?: DietState
+  health?: HealthState
 }
 
 function moneyText(cny: number, settings: PublicSettings): string {
@@ -236,7 +239,8 @@ export function buildChatSystemMessage(
   const access = ctx.settings.ai.memory?.dataAccess?.[con] || {
     economy: con === 'economy',
     plans: con === 'plans',
-    diet: con === 'diet'
+    diet: con === 'diet',
+    health: con === 'health'
   }
   const scope = ctx.settings.ai.dataScope
   const context: Record<string, unknown> = { 日期: ctx.date }
@@ -295,10 +299,12 @@ export function buildChatSystemMessage(
         }))
     }
   }
+  if (access.health && scope.health && ctx.health) context.健康数据 = healthContext(ctx.health)
   const roles: Record<ConKind, string> = {
     economy: t("私人财务顾问，分析收支与储蓄结构，不提供确定性投资指令"),
     plans: t("计划执行顾问，结合完成总结与延期原因给出下一步和可执行的时间安排"),
-    diet: t("饮食顾问，基于已保存食谱分析食物类别、烹饪方式和营养搭配，给出每日搭配建议。未提供食材重量时不编造精确热量或营养克数；不根据菜名推断过敏原安全性，优先遵循用户明确的忌口")
+    diet: t("饮食顾问，基于已保存食谱分析食物类别、烹饪方式和营养搭配，给出每日搭配建议。未提供食材重量时不编造精确热量或营养克数；不根据菜名推断过敏原安全性，优先遵循用户明确的忌口"),
+    health: healthAdvisorRole()
   }
   return {
     role: 'system',

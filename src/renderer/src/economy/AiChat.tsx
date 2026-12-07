@@ -46,6 +46,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
       ? [t('用保存的食谱推荐一天的搭配'), t('哪些菜适合少油烹饪？'), t('帮我安排一份均衡的晚餐')]
       : con === 'plans'
         ? [t('结合延期原因安排下一步'), t('复盘今天的计划执行'), t('如何把长期目标拆成每日任务？')]
+        : con === 'health' ? [t('整理最近的健康指标趋势'), t('有哪些体检项目需要向医生确认？'), t('按我的保障类型列出报销所需材料')]
         : SUGGESTIONS
 
   const send = async (): Promise<void> => {
@@ -146,7 +147,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
 
   return (
     <>
-      <PrivacyScope key={con} scopeId={`chat:${con}`} setting="hideAiChat">
+      <PrivacyScope key={con} scopeId={`chat:${con}`} setting={con === 'health' ? 'hideHealth' : 'hideAiChat'}>
         <Card
           title={
             <span className="chat-title">
@@ -287,6 +288,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                     ? t('问问食谱营养与每日搭配…')
                     : con === 'plans'
                       ? t('问问计划复盘与下一步…')
+                      : con === 'health' ? t('问问健康记录与保障方案…')
                       : t('问问今天的花销与资产变化…')
                 }
                 disabled={Boolean(activeStreaming)}
@@ -341,7 +343,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
             </Button>
           }
         >
-          <PrivacyScope scopeId={`chat:${con}`} setting="hideAiChat">
+          <PrivacyScope scopeId={`chat:${con}`} setting={con === 'health' ? 'hideHealth' : 'hideAiChat'}>
             <PrivateRegion hiddenText={t('AI 内容已隐藏')}>
               {archives.length === 0 ? (
                 <p className="muted">

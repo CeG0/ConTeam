@@ -3,7 +3,7 @@ import { migratePersistedData } from '../src/main/migrations'
 import { sanitizeStateForBackup } from '../src/shared/backup'
 import { testSettings, testState } from './fixtures'
 
-describe('legacy -> v6 migration', () => {
+describe('legacy -> v7 migration', () => {
   it('migrates legacy done checkins, plans and new arrays', () => {
     const result = migratePersistedData({
       schemaVersion: 1,
@@ -40,7 +40,7 @@ describe('legacy -> v6 migration', () => {
       chat: []
     })
     expect(result.fromVersion).toBe(1)
-    expect(result.data.schemaVersion).toBe(6)
+    expect(result.data.schemaVersion).toBe(7)
     expect(result.data.plans?.[0].priority).toBe('normal')
     expect(result.data.checkins).toHaveLength(1)
     expect(result.data.checkins?.[0]).toMatchObject({
@@ -52,9 +52,9 @@ describe('legacy -> v6 migration', () => {
     expect(Array.isArray(result.data.reminderLog)).toBe(true)
   })
 
-  it('is idempotent for v6 and rejects newer data', () => {
+  it('is idempotent for v7 and rejects newer data', () => {
     const v2 = migratePersistedData({
-      schemaVersion: 6,
+      schemaVersion: 7,
       settings: testSettings(),
       assets: [],
       transactions: [],

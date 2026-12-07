@@ -4,6 +4,27 @@ import { editProgress, MAX_PLAN_NOTE_LENGTH, MAX_PROGRESS_ENTRIES } from '../sha
 import type { AppState, Checkin, Plan } from '../shared/types'
 import type { OccurrenceUpdateInput, PlanRecordInput } from '../shared/api'
 import { randomId } from './util'
+import { addNotification } from './notificationCenter'
+import { healthFollowUp, sameHealthPlan } from '../shared/healthPlans'
+
+function updateHealthReminder(draft: AppState, plan: Plan, date: string, done: boolean): void {
+  const dedupeKey = `health|${plan.id}|${date}`
+  if (!done) {
+    draft.notifications = draft.notifications.filter((item) => item.dedupeKey !== dedupeKey)
+    return
+  }
+  const followUp = healthFollowUp(plan)
+  if (!followUp || draft.health.records.some((item) => sameHealthPlan(item.plan, { planId: plan.id, date }))) return
+  addNotification(draft, {
+    kind: 'health',
+    title: t('健康记录提醒'),
+    body: followUp === 'exam' ? t('体检计划已完成，可以在健康 Con 导入体检数据。') : t('就医计划已完成，可以在健康 Con 添加就医记录。'),
+    page: 'health',
+    date,
+    planId: plan.id,
+    dedupeKey
+  })
+}
 
 export function applyOccurrenceStatus(
   draft: AppState,
@@ -26,6 +47,7 @@ export function applyOccurrenceStatus(
       delete existing.postponedTo
       existing.updatedAt = nextRecordTime(existing.updatedAt)
     }
+    updateHealthReminder(draft, plan, date, false)
     return
   }
   const now = new Date(nextRecordTime(existing?.updatedAt))
@@ -60,6 +82,7 @@ export function applyOccurrenceStatus(
   }
   if (options.reason) record.reason = options.reason
   else if (status !== 'done' && status !== 'postponed') delete record.reason
+  updateHealthReminder(draft, plan, date, status === 'done')
 }
 
 export function nextRecordTime(previous?: string): string {
@@ -110,5 +133,6 @@ export function savePlanRecord(draft: AppState, input: PlanRecordInput): void {
     record.status = 'done'
     record.completedAt = now
     record.completedDate = localDateKey(new Date(now))
+    updateHealthReminder(draft, plan, date, true)
   }
 }

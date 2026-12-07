@@ -10,6 +10,7 @@ import type {
   ReportWarning
 } from './reportTypes'
 import { displayCode } from './money'
+import { buildPortfolioHistory } from './portfolioHistory'
 import { completionSummary } from './planRecords'
 import { exclusionTerms, recipeMatchesExclusion } from './diet'
 import {
@@ -557,7 +558,10 @@ export function buildReportData(
     warnings
   }
   if (options.kind === 'economy') {
-    data.economy = buildEconomyReport(state, options, now)
+    data.economy = buildEconomyReport({
+      ...state,
+      snapshots: buildPortfolioHistory(state.snapshots, state.transactions)
+    }, options, now)
     warnings.push(...data.economy.warnings)
   } else if (options.kind === 'plans') {
     data.plans = buildPlanReport(state, options, now)

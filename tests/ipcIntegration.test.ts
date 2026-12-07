@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 const harness = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
   sequence: 0
@@ -11,7 +15,7 @@ vi.mock('electron', () => ({
       harness.handlers.set(channel, handler)
   },
   net: { fetch: vi.fn() },
-  dialog: {},
+  dialog: { showOpenDialog: vi.fn() },
   nativeImage: {},
   shell: { openExternal: vi.fn(async () => {}) }
 }))
@@ -31,16 +35,18 @@ vi.mock('../src/main/util', () => ({
   asErrorMessage: (error: Error) => error.message
 }))
 vi.mock('../src/main/security', () => ({
-  encryptSecret: () => 'enc:test',
-  decryptSecret: () => 'test-key',
+  encryptSecret: (plain: string) => `enc:mock:${Buffer.from(plain).toString('base64')}`,
+  decryptSecret: (value?: string) => value?.startsWith('enc:mock:')
+    ? Buffer.from(value.slice(9), 'base64').toString('utf8') : value ? 'test-key' : null,
   maskSecret: () => '****'
 }))
 vi.mock('../src/main/windows', () => ({
+  getMainWindow: () => null,
   sendToAll: vi.fn(),
   navigateMain: vi.fn(),
   showMain: vi.fn()
 }))
-import { net, shell } from 'electron'
+import { dialog, net, shell } from 'electron'
 import { addDays, localDateKey, buildPlanSummary } from '../src/shared/plans'
 import { completionSummary } from '../src/shared/planRecords'
 import { migratePersistedData } from '../src/main/migrations'
@@ -51,6 +57,8 @@ import { AiService } from '../src/main/ai'
 import { chatContextKey } from '../src/shared/memory'
 import { navigateMain, showMain } from '../src/main/windows'
 import type { MotionCues } from '../src/main/aiReplyActions'
+import { healthValues } from '../src/shared/health'
+import { pendingHealthPlans } from '../src/shared/healthPlans'
 
 const response = (text: string) =>
   new Response(
@@ -121,6 +129,7 @@ beforeEach(() => {
     )
   })
 })
+afterEach(() => vi.unstubAllGlobals())
 
 describe('real IPC and service integration with a simulated AI transport', () => {
   it('opens the Con associated with the desktop pet, including the dietary view', async () => {
@@ -145,7 +154,7 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     await invoke('settings:update', { privacy: { hideAmounts: true, hidePlans: true } })
     await invoke('settings:update', { privacy: { hideAiChat: true } })
     expect(store.get().settings.privacy).toEqual({
-      hideAmounts: true, hidePlans: true, hideAiChat: true, hideAiAnalysis: false
+      hideAmounts: true, hidePlans: true, hideAiChat: true, hideAiAnalysis: false, hideHealth: true
     })
     expect(store.get().settings.ai.dataScope).toEqual(scope)
   })
@@ -365,6 +374,152 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     finish(response(summaryReply))
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(store.get().aiMemories.diet).toEqual({ summary: '', pending: [] })
+  })
+})
+
+describe('V1.4.7 transaction dates and health integrations', () => {
+  it('attributes a backdated linked expense to the selected day and reverses it on deletion', async () => {
+    const { store, invoke } = setup()
+    const today = localDateKey(), yesterday = addDays(today, -1), before = addDays(today, -2)
+    await store.mutate((draft) => {
+      draft.settings.displayCurrency = 'CNY'
+      draft.assets.push({ id: 'bank', name: 'Bank', type: 'savings', amountCNY: 1000,
+        updatedAt: new Date().toISOString(), meta: { kind: 'savings', bank: 'Bank', savingsType: '活期' } })
+      draft.snapshots.push({ date: before, totalCNY: 1000, byTypeCNY: { savings: 1000, realestate: 0, investment: 0 }, byAssetCNY: { bank: 1000 }, createdAt: `${before}T12:00:00Z` })
+    })
+    const saved = await invoke('finance:add-transaction', { date: yesterday, type: 'expense', category: '餐饮', amount: 30, accountId: 'bank' })
+    expect(saved.transactions[0].date).toBe(yesterday)
+    expect(saved.snapshots.map((snapshot: any) => [snapshot.date, snapshot.totalCNY])).toEqual([[before, 1000], [yesterday, 970], [today, 970]])
+    expect(saved.derived.today.expenseCNY).toBe(0)
+    expect(saved.derived.delta.changeCNY).toBe(0)
+    const next = await invoke('finance:delete-transaction', saved.transactions[0].id)
+    expect(next.derived.totalCNY).toBe(1000)
+    expect(next.snapshots.map((snapshot: any) => snapshot.totalCNY)).toEqual([1000, 1000])
+    expect(next.derived.delta.changeCNY).toBe(0)
+  })
+
+  it('syncs HTTPS readings without exposing credentials, preserves manual overrides, and clears just device data', async () => {
+    const { store, invoke } = setup()
+    const date = localDateKey()
+    await expect(invoke('health:configure-wearable', { endpoint: 'http://health.invalid', enabled: true })).rejects.toThrow('HTTPS')
+    const configured = await invoke('health:configure-wearable', {
+      endpoint: 'https://health.example.test', enabled: true, token: 'fixture-access-token'
+    })
+    expect(configured.settings.wearable).toMatchObject({ enabled: true, hasToken: true })
+    expect(configured.settings.wearable).not.toHaveProperty('tokenEnc')
+    expect(store.getSettings().wearable.tokenEnc).toMatch(/^enc:/)
+    const fetcher = vi.fn(async () => Response.json({ source: 'fixture', date, steps: 5210, spo2: null, hrv_ms: { value: 60, method: 'RMSSD' }, sleep_minutes: 0 }))
+    vi.stubGlobal('fetch', fetcher)
+    await invoke('health:save-readings', { date, manual: { steps: 123 } })
+    await invoke('health:sync-wearable', date)
+    await invoke('health:sync-wearable', date)
+    const [request, options] = (fetcher.mock.calls as unknown as Array<[URL, RequestInit]>)[0]
+    expect(request.href).toBe(`https://health.example.test/api/v1/health/daily?date=${date}`)
+    expect(new Headers(options.headers).get('Authorization')).toBe('Bearer fixture-access-token')
+    expect(store.get().health.days).toHaveLength(1)
+    expect(healthValues(store.get().health.days[0])).toEqual({ steps: 123, hrv_ms: 60, sleep_minutes: 0 })
+    await invoke('health:save-readings', { date, manual: { steps: null } })
+    expect(healthValues(store.get().health.days[0]).steps).toBe(5210)
+    await invoke('health:save-readings', { date, manual: { steps: 0 } })
+    await invoke('health:clear-device-data')
+    expect(healthValues(store.get().health.days[0])).toEqual({ steps: 0 })
+    expect(store.getSettings().wearable.enabled).toBe(false)
+    expect(store.getSettings().wearable).not.toHaveProperty('tokenEnc')
+    await invoke('auth:lock')
+    expect(await invoke('state:get')).toBeNull()
+    await expect(invoke('health:save-readings', { date, manual: { steps: 123 } })).rejects.toThrow('已锁定')
+  })
+
+  it('links a completed exam to its record, masks import identifiers, and sends exam data only after consent', async () => {
+    const { store, invoke } = setup()
+    const date = localDateKey()
+    const created = await invoke('plans:upsert', { title: '年度体检', kind: 'daily', startDate: date, frequency: { type: 'once' } })
+    const planId = created.plans[0].id
+    await invoke('plans:toggle-checkin', planId, date, true)
+    await invoke('plans:toggle-checkin', planId, date, true)
+    expect(store.get().notifications.filter(({ kind }) => kind === 'health')).toHaveLength(1)
+    expect(pendingHealthPlans(store.get(), date)).toMatchObject([{ planId, date, kind: 'exam' }])
+    const directory = await mkdtemp(join(tmpdir(), 'conteam-exam-test-'))
+    try {
+      const file = join(directory, 'exam.txt')
+      await writeFile(file, '姓名：测试姓名\n指标示例 12 units', 'utf8')
+      vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [file] })
+      const imported = await invoke('health:import-exam')
+      expect(imported.text).not.toContain('测试姓名')
+      const saved = await invoke('health:save-record', { kind: 'exam', title: '年度检查', date, notes: imported.text,
+        sourceFile: imported.name, plan: { planId, date } })
+      const id = saved.health.records[0].id
+      expect(saved.notifications[0]).toMatchObject({ kind: 'health', page: 'health', read: true })
+      expect(pendingHealthPlans(store.get(), date)).toEqual([])
+      await expect(invoke('health:analyze-exam', id)).rejects.toThrow('授权')
+      expect(net.fetch).not.toHaveBeenCalled()
+      await invoke('settings:update', { ai: { apiKey: 'fixture-ai-key', consent: true, dataScope: { health: true } } })
+      const preview = await invoke('ai:preview-context', 'health')
+      expect(preview.systemPrompt).toContain('指标示例 12 units')
+      expect((await invoke('ai:preview-context', 'economy')).systemPrompt).not.toContain('指标示例 12 units')
+      vi.mocked(net.fetch).mockResolvedValueOnce(response('报告列出一项示例指标。可向医生确认该指标的参考区间。'))
+      const analyzed = await invoke('health:analyze-exam', id)
+      expect(analyzed.health.records[0].analysis.text).toContain('参考区间')
+      const request = vi.mocked(net.fetch).mock.lastCall?.[1]
+      expect(String(request?.body)).toContain('指标示例 12 units')
+      expect(String(request?.body)).not.toContain('测试姓名')
+      expect(sanitizeStateForBackup(store.get()).health.records[0].analysis).toBeDefined()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('uses Oura PKCE, rotates tokens, normalizes daily fields and keeps credentials out of backups', async () => {
+    const { store, invoke } = setup()
+    const date = localDateKey()
+    const callback = 'https://example.test/conteam/oura'
+    const requests: Array<{ url: URL; body?: URLSearchParams; authorization: string | null }> = []
+    vi.stubGlobal('fetch', vi.fn(async (value: URL | string, init?: RequestInit) => {
+      const url = new URL(value)
+      const body = init?.body instanceof URLSearchParams ? init.body : undefined
+      requests.push({ url, body, authorization: new Headers(init?.headers).get('Authorization') })
+      if (url.pathname === '/oauth/token') {
+        return Response.json(body?.get('grant_type') === 'refresh_token'
+          ? { access_token: 'second-access', refresh_token: 'second-refresh', expires_in: 3600 }
+          : { access_token: 'first-access', refresh_token: 'first-refresh', expires_in: 3 })
+      }
+      if (url.pathname.endsWith('/sleep')) return Response.json({ data: [{ day: date,
+        lowest_heart_rate: 55, total_sleep_duration: 27_000, average_hrv: 61, average_breath: 14 }] })
+      if (url.pathname.endsWith('/daily_activity')) return Response.json({ data: [{ day: date, steps: 7654, medium_activity_time: 900, high_activity_time: 600 }] })
+      if (url.pathname.endsWith('/heartrate')) return Response.json({ data: [{ timestamp: new Date(`${date}T12:00:00`).toISOString(), bpm: 73 }] })
+      if (url.pathname.endsWith('/daily_spo2')) return new Response(null, { status: 403 })
+      return new Response(null, { status: 200 })
+    }))
+    await invoke('health:configure-wearable', {
+      source: 'oura', endpoint: '', enabled: false,
+      oura: { clientId: 'fixture-client', clientSecret: 'fixture-secret', redirectUri: callback }
+    })
+    expect(await invoke('health:connect-oura')).toEqual({ callback: 'paste' })
+    const auth = new URL(vi.mocked(shell.openExternal).mock.lastCall![0])
+    expect(auth.host).toBe('cloud.ouraring.com')
+    const state = auth.searchParams.get('state')!
+    const challenge = auth.searchParams.get('code_challenge')
+    expect(auth.searchParams.get('code_challenge_method')).toBe('S256')
+    await expect(invoke('health:finish-oura', `${callback}?code=test&state=wrong`)).rejects.toThrow('无效')
+    expect(requests).toHaveLength(0)
+    const connected = await invoke('health:finish-oura', `${callback}?code=test&state=${state}`)
+    expect(connected.settings.wearable.oura).toMatchObject({ connected: true, hasSecret: true })
+    expect(connected.settings.wearable.oura).not.toHaveProperty('tokensEnc')
+    expect(createHash('sha256').update(requests[0].body!.get('code_verifier')!).digest('base64url')).toBe(challenge)
+    const synced = await invoke('health:sync-wearable', date)
+    expect(synced.updated).toBe(1)
+    expect(requests[1].body?.get('refresh_token')).toBe('first-refresh')
+    expect(requests.filter(({ url }) => url.pathname.startsWith('/v2/')).every(({ authorization }) => authorization === 'Bearer second-access')).toBe(true)
+    expect(healthValues(store.get().health.days[0])).toEqual({ heart_rate: 73, resting_heart_rate: 55, hrv_ms: 61,
+      sleep_minutes: 450, respiratory_rate: 14, steps: 7654, active_minutes: 25 })
+    const backup = sanitizeStateForBackup(store.get())
+    expect(backup.settings.wearable.enabled).toBe(false)
+    expect(backup.settings.wearable.oura).not.toHaveProperty('clientSecretEnc')
+    expect(backup.settings.wearable.oura).not.toHaveProperty('tokensEnc')
+    const disconnected = await invoke('health:disconnect-oura')
+    expect(disconnected.revoked).toBe(true)
+    expect(disconnected.state.settings.wearable.oura.connected).toBe(false)
+    expect(disconnected.state.health.days).toHaveLength(1)
   })
 })
 

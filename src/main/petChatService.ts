@@ -92,6 +92,7 @@ export class PetChatService {
             transactions: false,
             snapshots: false,
             planTitles: false,
+            health: false,
             history: state.settings.ai.dataScope.history
           },
       historyCount: history.length,

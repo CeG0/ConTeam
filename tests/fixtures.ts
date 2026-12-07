@@ -25,7 +25,8 @@ export function testSettings(overrides: Partial<PublicSettings> = {}): PublicSet
         transactions: true,
         snapshots: true,
         planTitles: true,
-        history: false
+        history: false,
+        health: false
       }
     },
     pet: {
@@ -51,7 +52,8 @@ export function testSettings(overrides: Partial<PublicSettings> = {}): PublicSet
       minGapMinutes: 60,
       maxPerTaskPerDay: 2
     },
-    privacy: { hideAmounts: false, hidePlans: false, hideAiChat: false, hideAiAnalysis: false },
+    privacy: { hideAmounts: false, hidePlans: false, hideAiChat: false, hideAiAnalysis: false, hideHealth: true },
+    wearable: { source: 'https', enabled: false, endpoint: '', hasToken: false },
     theme: 'light',
     ...overrides
   }
@@ -71,6 +73,7 @@ export function testState(overrides: Partial<AppState> = {}): AppState {
     chatArchives: [],
     aiMemories: emptyMemories(),
     diet: { recipes: [], beacons: [], revisions: [] },
+    health: { profile: {}, days: [], records: [] },
     notifications: [],
     reminderLog: [],
     ...overrides

@@ -8,11 +8,12 @@ import type {
 } from './types'
 import type { AiMessage } from './prompts'
 
-export const CON_KINDS: ConKind[] = ['economy', 'plans', 'diet']
+export const CON_KINDS: ConKind[] = ['economy', 'plans', 'diet', 'health']
 export const CON_LABELS: Record<ConKind, string> = {
   get economy() { return t("经济Con") },
   get plans() { return t("计划Con") },
-  get diet() { return t("饮食Con") }
+  get diet() { return t("饮食Con") },
+  get health() { return t('健康Con') }
 }
 export const MEMORY_SUMMARY_LIMIT = 4000
 
@@ -21,12 +22,13 @@ export function chatContextKey(
   con: ConKind
 ): string {
   const { ai } = state.settings
+  const { health, ...access } = ai.memory.dataAccess[con]
   return JSON.stringify({
     notes: ai.dataScope.notes,
     transactions: ai.dataScope.transactions,
     snapshots: ai.dataScope.snapshots,
     planTitles: ai.dataScope.planTitles,
-    access: ai.memory.dataAccess[con],
+    access: ai.dataScope.health && health ? { ...access, health } : access,
     shared: ai.memory.shareBetweenCons,
     memory: ai.memory.enabled
   })
@@ -38,9 +40,10 @@ export function defaultMemorySettings(): AiMemorySettings {
     summaryEvery: 10,
     shareBetweenCons: false,
     dataAccess: {
-      economy: { economy: true, plans: false, diet: false },
-      plans: { economy: false, plans: true, diet: false },
-      diet: { economy: false, plans: false, diet: true }
+      economy: { economy: true, plans: false, diet: false, health: false },
+      plans: { economy: false, plans: true, diet: false, health: false },
+      diet: { economy: false, plans: false, diet: true, health: false },
+      health: { economy: false, plans: false, diet: false, health: true }
     }
   }
 }
@@ -49,7 +52,8 @@ export function emptyMemories(): Record<ConKind, AiMemory> {
   return {
     economy: { summary: '', pending: [] },
     plans: { summary: '', pending: [] },
-    diet: { summary: '', pending: [] }
+    diet: { summary: '', pending: [] },
+    health: { summary: '', pending: [] }
   }
 }
 
@@ -120,6 +124,7 @@ export function rememberExchange(
     !state.settings.ai.memory.enabled ||
     !state.settings.ai.dataScope.history ||
     !state.settings.ai.consentAt ||
+    (con === 'health' && !state.settings.ai.dataScope.health) ||
     reply.truncated
   )
     return
@@ -145,8 +150,8 @@ export function memoryMessages(state: AppState, con: ConKind): AiMessage[] {
     return []
   const sources = CON_KINDS.filter(
     (source) =>
-      source === con ||
-      (config.shareBetweenCons && config.dataAccess[con][source])
+      (source !== 'health' || state.settings.ai.dataScope.health) &&
+      (source === con || (config.shareBetweenCons && config.dataAccess[con][source]))
   )
   const summaries = sources
     .filter((source) => state.aiMemories[source].summary)

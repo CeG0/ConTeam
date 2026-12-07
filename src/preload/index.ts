@@ -73,6 +73,20 @@ const api: ConTeamApi = {
     saveBeacon: (input) => ipcRenderer.invoke('diet:save-beacon', input),
     chooseImage: () => ipcRenderer.invoke('diet:choose-image')
   },
+  health: {
+    saveProfile: (input) => ipcRenderer.invoke('health:save-profile', input),
+    saveReadings: (input) => ipcRenderer.invoke('health:save-readings', input),
+    saveRecord: (input) => ipcRenderer.invoke('health:save-record', input),
+    deleteRecord: (id) => ipcRenderer.invoke('health:delete-record', id),
+    importExam: () => ipcRenderer.invoke('health:import-exam'),
+    analyzeExam: (id) => ipcRenderer.invoke('health:analyze-exam', id),
+    configureWearable: (input) => ipcRenderer.invoke('health:configure-wearable', input),
+    connectOura: () => ipcRenderer.invoke('health:connect-oura'),
+    finishOura: (callbackUrl) => ipcRenderer.invoke('health:finish-oura', callbackUrl),
+    disconnectOura: () => ipcRenderer.invoke('health:disconnect-oura'),
+    syncWearable: (date) => ipcRenderer.invoke('health:sync-wearable', date),
+    clearDeviceData: () => ipcRenderer.invoke('health:clear-device-data')
+  },
   notifications: {
     markRead: (ids, all) => ipcRenderer.invoke('notifications:mark-read', ids, all),
     clear: () => ipcRenderer.invoke('notifications:clear')
