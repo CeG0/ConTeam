@@ -46,14 +46,43 @@ describe('pet geometry', () => {
     expect(hiddenPosition(bounds, size, 'left', area)).toEqual({ side: 'left', x: -237, anchorY: 500 })
     expect(hiddenPosition(bounds, size, 'right', area)).toEqual({ side: 'right', x: 1777, anchorY: 500 })
     expect(hiddenPosition(bounds, size, 'top', area)).toEqual({ side: 'top', x: 100, anchorY: -388 })
-    expect(hiddenPosition(bounds, size, 'bottom', area)).toEqual({ side: 'bottom', x: 100, anchorY: 1238 })
+    expect(hiddenPosition(bounds, size, 'bottom', area)).toEqual({ side: 'bottom', x: 100, anchorY: 746 })
   })
 
   it('computes peek positions fully inside the work area', () => {
     expect(peekPosition(bounds, size, 'left', area)).toEqual({ side: 'left', x: -91, anchorY: 500 })
     expect(peekPosition(bounds, size, 'right', area)).toEqual({ side: 'right', x: 1631, anchorY: 500 })
-    expect(peekPosition(bounds, size, 'top', area)).toEqual({ side: 'top', x: 100, anchorY: 250 })
+    expect(peekPosition(bounds, size, 'top', area)).toEqual({ side: 'top', x: 100, anchorY: -242 })
     expect(peekPosition(bounds, size, 'bottom', area)).toEqual({ side: 'bottom', x: 100, anchorY: 600 })
+  })
+
+  it('keeps exactly a quarter of the sprite visible on each hidden edge', () => {
+    const visible = Math.round(size * 0.25)
+    const windowFor = (side: 'left' | 'right' | 'top' | 'bottom'): any => {
+      const position = hiddenPosition(bounds, size, side, area)
+      return petSpriteRect(
+        { x: position.x, y: position.anchorY, width: 380, height: 450 },
+        size
+      )
+    }
+    expect(windowFor('left').x + windowFor('left').width - area.x).toBe(visible)
+    expect(area.x + area.width - windowFor('right').x).toBe(visible)
+    expect(windowFor('top').y + windowFor('top').height - area.y).toBe(visible)
+    expect(area.y + area.height - windowFor('bottom').y).toBe(visible)
+  })
+
+  it('keeps peek positions fully inside the work area', () => {
+    for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+      const position = peekPosition(bounds, size, side, area)
+      const sprite = petSpriteRect(
+        { x: position.x, y: position.anchorY, width: 380, height: 450 },
+        size
+      )
+      expect(sprite.x).toBeGreaterThanOrEqual(area.x)
+      expect(sprite.y).toBeGreaterThanOrEqual(area.y)
+      expect(sprite.x + sprite.width).toBeLessThanOrEqual(area.x + area.width)
+      expect(sprite.y + sprite.height).toBeLessThanOrEqual(area.y + area.height)
+    }
   })
 
   it('keeps at least a quarter of the sprite on screen while clamping', () => {
