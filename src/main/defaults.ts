@@ -1,5 +1,6 @@
 import type { AppState, PersistedData, Settings } from '../shared/types'
 import { defaultMemorySettings, emptyMemories } from '../shared/memory'
+import { defaultPetEdgeSettings } from '../shared/petEdge'
 
 export const SCHEMA_VERSION = 7
 
@@ -49,7 +50,8 @@ export function defaultSettings(): Settings {
       mode: 'auto',
       activeMode: 'economy',
       periodicReminder: true,
-      motions: { enabled: false, prompt: '', automatic: {}, keywords: [] }
+      motions: { enabled: false, prompt: '', automatic: {}, keywords: [] },
+      edge: defaultPetEdgeSettings()
     },
     reminders: {
       dailyCheckin: '20:00',

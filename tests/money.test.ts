@@ -47,7 +47,8 @@ function settings(overrides: Partial<PublicSettings> = {}): PublicSettings {
       mode: 'auto',
       activeMode: 'economy',
       periodicReminder: true,
-      motions: { enabled: false, prompt: '', automatic: {}, keywords: [] }
+      motions: { enabled: false, prompt: '', automatic: {}, keywords: [] },
+      edge: { enabled: false, peek: true, idleHide: false, idleHideSeconds: 120 }
     },
     reminders: {
       dailyCheckin: '20:00',

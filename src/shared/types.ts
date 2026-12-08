@@ -138,7 +138,28 @@ export interface PetSettings {
   activeMode: 'economy' | 'plan' | 'diet' | 'health'
   periodicReminder: boolean
   motions: PetMotions
+  edge: PetEdgeSettings
 }
+
+export type PetEdgeSide = 'left' | 'right' | 'top' | 'bottom'
+export type PetEdgeSource = 'horizontal' | 'vertical'
+
+export interface PetEdgeSettings {
+  enabled: boolean
+  horizontalImage?: string
+  verticalImage?: string
+  peek: boolean
+  idleHide: boolean
+  idleHideSeconds: number
+  snappedSide?: PetEdgeSide
+}
+
+export type PetEdgeUpdate =
+  | { kind: 'enabled'; enabled: boolean }
+  | { kind: 'peek'; enabled: boolean }
+  | { kind: 'idle-hide'; enabled: boolean }
+  | { kind: 'idle-seconds'; seconds: number }
+  | { kind: 'remove'; source: PetEdgeSource }
 
 export type PetMotionKind = 'idle' | 'drag' | 'click'
 export type PetMotionTarget = { kind: PetMotionKind } | { kind: 'keyword'; keyword: string }
@@ -612,15 +633,24 @@ export interface PetBubble {
   tone?: 'info' | 'warn' | 'success'
 }
 
+export interface PetEdgeRuntime {
+  side: PetEdgeSide
+  peeking: boolean
+  animating: boolean
+  imageUrl?: string
+  mirror: 'none' | 'x' | 'y'
+}
+
 export interface PetRuntime {
   language: AppLanguage
   bubble: PetBubble | null
   mode: PetSettings['activeMode']
-  settings: Omit<PetSettings, 'systemPrompt' | 'customImage' | 'motions'>
+  settings: Omit<PetSettings, 'systemPrompt' | 'customImage' | 'motions' | 'edge'>
   customImageUrl?: string
   automaticMotionImages?: Partial<Record<PetMotionKind, string>>
   clickMotionMs?: number
   keywordMotion?: { id: string; imageUrl: string }
+  edge?: PetEdgeRuntime
   loggedIn: boolean
   locked: boolean
   paused: boolean

@@ -23,6 +23,7 @@ import { normalizeHealth, normalizeWearable } from '../shared/health'
 import { normalizeLanguage, setLanguage } from '../shared/i18n'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { normalizePetMotions } from '../shared/petMotions'
+import { normalizePetEdge } from '../shared/petEdge'
 
 function mergeSettings(
   base: Settings,
@@ -54,6 +55,7 @@ function mergeSettings(
   merged.pet.systemPrompt = typeof merged.pet.systemPrompt === 'string' ? merged.pet.systemPrompt.trim().slice(0, PET_PROMPT_LIMIT) : ''
   merged.pet.shareContext = merged.pet.shareContext === true
   merged.pet.motions = normalizePetMotions(raw.pet?.motions)
+  merged.pet.edge = normalizePetEdge(raw.pet?.edge)
   merged.version = SCHEMA_VERSION
   merged.language = normalizeLanguage(raw.language)
   if (merged.displayCurrency === 'CUSTOM' && !merged.customCurrency) {
