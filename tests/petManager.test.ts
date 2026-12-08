@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 const h = vi.hoisted(() => ({
   dir: '',
@@ -75,7 +76,7 @@ vi.mock('../src/main/paths', () => ({
   ensureDataDirs: async () => {
     await mkdir(join(h.dir, 'pets'), { recursive: true })
   },
-  resourcePath: () => '/unused/icon.png'
+  resourcePath: (...parts: string[]) => resolve('resources', ...parts)
 }))
 vi.mock('../src/main/windows', () => ({ loadRoute: vi.fn() }))
 vi.mock('../src/main/notifications', () => ({ showSystemNotification: vi.fn() }))
@@ -84,6 +85,7 @@ import { PetManager } from '../src/main/petManager'
 import { inspectPetImage, petImageDataUrl } from '../src/main/petImage'
 import { testState } from './fixtures'
 import { setLanguage } from '../src/shared/i18n'
+import { PET_SAMPLE_FILES } from '../src/shared/petSamples'
 let manager: PetManager,
   state = testState(),
   failedWrite = false,
@@ -403,5 +405,29 @@ describe('edge hiding', () => {
     expect(manager.runtime().edge?.side).toBe('right')
     expect(manager.runtime().edge?.mirror).toBe('x')
     expect(manager.runtime().edge?.imageUrl).toBeUndefined()
+  })
+
+  it('installs built-in samples and enables edge/motion demos', async () => {
+    await manager.installSamples()
+    expect(state.settings.pet.edge).toMatchObject({
+      enabled: true,
+      peek: true,
+      idleHide: true,
+      idleHideSeconds: 60,
+      horizontalImage: PET_SAMPLE_FILES.horizontal,
+      verticalImage: PET_SAMPLE_FILES.vertical
+    })
+    expect(state.settings.pet.motions).toMatchObject({
+      enabled: true,
+      automatic: {
+        idle: PET_SAMPLE_FILES.idle,
+        drag: PET_SAMPLE_FILES.drag,
+        click: PET_SAMPLE_FILES.click
+      }
+    })
+    for (const filename of Object.values(PET_SAMPLE_FILES)) {
+      expect(existsSync(join(h.dir, 'pets', filename))).toBe(true)
+    }
+    expect((await manager.edgePreview('horizontal')).ok).toBe(true)
   })
 })

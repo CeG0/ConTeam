@@ -85,6 +85,7 @@ function setup() {
     chooseEdgeImage: vi.fn(),
     edgePreview: vi.fn(),
     updateEdge: vi.fn(),
+    installSamples: vi.fn(),
     setLocked: vi.fn(),
     destroy: vi.fn(),
     setChatLifecycle: vi.fn(),
@@ -723,6 +724,7 @@ describe('V1.4.4 companion IPC and persistence', () => {
     vi.mocked(pet.chooseEdgeImage).mockResolvedValue({ ok: true, imageUrl: 'data:image/png;base64,AA==' })
     vi.mocked(pet.edgePreview).mockResolvedValue({ ok: false })
     vi.mocked(pet.updateEdge).mockResolvedValue(undefined)
+    vi.mocked(pet.installSamples).mockResolvedValue(undefined)
     expect(await invoke('pet:choose-edge-image', 'horizontal')).toEqual({
       ok: true,
       imageUrl: 'data:image/png;base64,AA=='
@@ -732,6 +734,8 @@ describe('V1.4.4 companion IPC and persistence', () => {
     expect(pet.chooseEdgeImage).toHaveBeenCalledWith('horizontal')
     expect(pet.edgePreview).toHaveBeenCalledWith('vertical')
     expect(pet.updateEdge).toHaveBeenCalledWith({ kind: 'enabled', enabled: true })
+    expect(await invoke('pet:install-samples')).toBeTruthy()
+    expect(pet.installSamples).toHaveBeenCalledTimes(1)
   })
   it('stores pet replies separately and includes them in backup/restore without exposing the API key', async () => {
     const { invoke, store } = setup()

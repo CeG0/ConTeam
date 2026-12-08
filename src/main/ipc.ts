@@ -1763,6 +1763,12 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     broadcastState()
     return currentPublicState(store, session)
   })
+  handle('pet:install-samples', async () => {
+    requireUnlocked(session)
+    await pet.installSamples()
+    broadcastState()
+    return currentPublicState(store, session)
+  })
   handle('pet:update-motions', async (_event, update: PetMotionUpdate) => {
     requireUnlocked(session)
     await pet.updateMotions(update)

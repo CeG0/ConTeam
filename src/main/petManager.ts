@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { inspectPetImage, PET_IMAGE_MAX_BYTES } from './petImage'
 import { associatedPetCon, petName } from '../shared/petChat'
 import { PET_MOTION_KEYWORD_LIMIT, PET_MOTION_KINDS, PET_MOTION_PROMPT_LIMIT, validatePetMotionTarget } from '../shared/petMotions'
-import { stat, readFile, writeFile, rm } from 'node:fs/promises'
+import { stat, readFile, writeFile, rm, copyFile } from 'node:fs/promises'
 import type {
   AppState,
   NavigatePayload,
@@ -52,6 +52,7 @@ import {
   validatePetEdgeSource,
   validatePetEdgeUpdate
 } from '../shared/petEdge'
+import { PET_SAMPLE_DIR, PET_SAMPLE_FILES } from '../shared/petSamples'
 
 const PET_SIZES_PX: Record<string, number> = PET_SPRITE_SIZES
 const IDLE_TICK_MS = 1000
@@ -1296,6 +1297,34 @@ export class PetManager {
     })
     if (removed) await rm(removed, { force: true }).catch(() => {})
     this.imageCache.clear()
+    await this.applySettings()
+  }
+
+  async installSamples(): Promise<void> {
+    if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+    await ensureDataDirs()
+    for (const filename of Object.values(PET_SAMPLE_FILES)) {
+      await copyFile(
+        resourcePath(PET_SAMPLE_DIR, filename),
+        join(paths.petsDir(), filename)
+      )
+    }
+    await this.deps.updateSettings((settings) => {
+      if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+      const pet = settings.pet
+      pet.edge.horizontalImage = PET_SAMPLE_FILES.horizontal
+      pet.edge.verticalImage = PET_SAMPLE_FILES.vertical
+      pet.edge.enabled = true
+      pet.edge.peek = true
+      pet.edge.idleHide = true
+      pet.edge.idleHideSeconds = 60
+      pet.motions.enabled = true
+      pet.motions.automatic.idle = PET_SAMPLE_FILES.idle
+      pet.motions.automatic.drag = PET_SAMPLE_FILES.drag
+      pet.motions.automatic.click = PET_SAMPLE_FILES.click
+    })
+    this.imageCache.clear()
+    this.clearKeywordMotion()
     await this.applySettings()
   }
 

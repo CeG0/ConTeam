@@ -63,8 +63,19 @@ export function PetEdgeSettings({ edge }: { edge: PetEdgeSettingsValue }): React
     }
   }
 
-  const saveSeconds = (): void => {
-    const value = Number(seconds)
+  const installSamples = async (): Promise<void> => {
+    setBusy('idle')
+    try {
+      setState(await api.pet.installSamples())
+      showToast(t('内置示例已加载'), 'success')
+    } catch (error) {
+      showToast(errorText(error), 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const saveSeconds = (): void => {    const value = Number(seconds)
     if (!Number.isFinite(value) || value < PET_EDGE_MIN_IDLE_SECONDS || value > PET_EDGE_MAX_IDLE_SECONDS) {
       showToast(
         t('空闲时间需在 {0}–{1} 秒之间', {
@@ -94,6 +105,15 @@ export function PetEdgeSettings({ edge }: { edge: PetEdgeSettingsValue }): React
   return (
     <div className="settings-block">
       <h3>{t('桌宠贴边隐藏')}</h3>
+      <div className="settings-row">
+        <div>
+          <strong>{t('内置示例')}</strong>
+          <p>{t('一键配置两张边缘图和三张动作图，并开启贴边、悬停探出与空闲隐藏。')}</p>
+        </div>
+        <Button size="sm" disabled={Boolean(busy)} onClick={() => void installSamples()}>
+          {t('加载内置示例')}
+        </Button>
+      </div>
       <div className="settings-row">
         <div>
           <strong>{t('启用贴边隐藏')}</strong>

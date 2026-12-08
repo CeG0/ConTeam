@@ -223,6 +223,7 @@ export interface ConTeamApi {
     chooseEdgeImage(source: PetEdgeSource): Promise<ChooseImageResult>
     edgePreview(source: PetEdgeSource): Promise<ChooseImageResult>
     updateEdge(update: PetEdgeUpdate): Promise<PublicState>
+    installSamples(): Promise<PublicState>
     updateMotions(update: PetMotionUpdate): Promise<PublicState>
     contextMenu(): Promise<void>
     dragStart(): Promise<void>

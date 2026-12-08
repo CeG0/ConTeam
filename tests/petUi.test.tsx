@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
       chooseEdgeImage: vi.fn(),
       edgePreview: vi.fn(),
       updateEdge: vi.fn(),
+      installSamples: vi.fn(),
       setIgnore: vi.fn(),
       dragStart: vi.fn(),
       dragMove: vi.fn(),
@@ -107,6 +108,7 @@ function setup(language: AppLanguage = 'zh-CN'): PublicState {
   h.api.pet.edgePreview.mockResolvedValue({ ok: false })
   h.api.pet.chooseEdgeImage.mockResolvedValue({ ok: true })
   h.api.pet.updateEdge.mockImplementation(async () => useApp.getState().state!)
+  h.api.pet.installSamples.mockImplementation(async () => useApp.getState().state!)
   h.api.pet.chatCancel.mockImplementation(async () =>
     emit({ id: 'chat', kind: 'chat', text: t('已停止生成'), system: true, actions: [] })
   )
@@ -473,5 +475,7 @@ describe('edge hiding UI', () => {
     await waitFor(() =>
       expect(h.api.pet.updateEdge).toHaveBeenCalledWith({ kind: 'idle-seconds', seconds: 30 })
     )
+    fireEvent.click(screen.getByRole('button', { name: t('加载内置示例') }))
+    await waitFor(() => expect(h.api.pet.installSamples).toHaveBeenCalledTimes(1))
   })
 })
