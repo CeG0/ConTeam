@@ -2293,6 +2293,25 @@ body.pet-window #root {
   border-radius: 22%;
   filter: drop-shadow(0 14px 18px rgba(17, 26, 48, 0.22));
 }
+.pet-sprite.edge-mode {
+  animation: none;
+}
+.pet-sprite.edge-mode::after {
+  display: none;
+}
+.pet-sprite.edge-mode .pet-mode-chip {
+  display: none;
+}
+.pet-edge-mirror {
+  position: absolute;
+  inset: 0;
+}
+.pet-edge-mirror.mirror-x {
+  transform: scaleX(-1);
+}
+.pet-edge-mirror.mirror-y {
+  transform: scaleY(-1);
+}
 .pet-mode-chip {
   position: absolute;
   right: 6px;

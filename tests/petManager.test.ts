@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 const h = vi.hoisted(() => ({
   dir: '',
   windows: [] as any[],
   area: { x: 0, y: 0, width: 1280, height: 800 },
+  cursor: { x: 0, y: 0 },
   dialog: vi.fn(),
   menu: vi.fn(),
   decode: vi.fn()
@@ -22,7 +24,8 @@ vi.mock('electron', () => ({
   screen: {
     getPrimaryDisplay: () => ({ workArea: h.area }),
     getDisplayNearestPoint: () => ({ workArea: h.area }),
-    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+    getDisplayMatching: () => ({ workArea: h.area }),
+    getCursorScreenPoint: () => ({ ...h.cursor }),
     on: vi.fn()
   },
   BrowserWindow: class {
@@ -73,7 +76,7 @@ vi.mock('../src/main/paths', () => ({
   ensureDataDirs: async () => {
     await mkdir(join(h.dir, 'pets'), { recursive: true })
   },
-  resourcePath: () => '/unused/icon.png'
+  resourcePath: (...parts: string[]) => resolve('resources', ...parts)
 }))
 vi.mock('../src/main/windows', () => ({ loadRoute: vi.fn() }))
 vi.mock('../src/main/notifications', () => ({ showSystemNotification: vi.fn() }))
@@ -82,6 +85,7 @@ import { PetManager } from '../src/main/petManager'
 import { inspectPetImage, petImageDataUrl } from '../src/main/petImage'
 import { testState } from './fixtures'
 import { setLanguage } from '../src/shared/i18n'
+import { PET_SAMPLE_FILES } from '../src/shared/petSamples'
 let manager: PetManager,
   state = testState(),
   failedWrite = false,
@@ -96,6 +100,7 @@ beforeEach(async () => {
   failedWrite = false
   mainVisible = false
   h.area = { x: 0, y: 0, width: 1280, height: 800 }
+  h.cursor = { x: 0, y: 0 }
   manager = new PetManager({
     getState: () => state,
     isLoggedIn: () => true,
@@ -286,5 +291,143 @@ describe('companion chat window and quick actions', () => {
     expect(manager.runtime().keywordMotion).toBeUndefined()
     expect(manager.motionCues()).toBeUndefined()
     expect(state.settings.pet.motions.keywords).toHaveLength(1)
+  })
+})
+
+describe('edge hiding', () => {
+  const gif = resolve('tests/fixtures/pet-animated.gif')
+
+  it('uploads edge images, previews them, and auto-enables edge hiding', async () => {
+    h.dialog.mockResolvedValue({ canceled: false, filePaths: [gif] })
+    expect((await manager.chooseEdgeImage('horizontal')).ok).toBe(true)
+    expect((await manager.chooseEdgeImage('vertical')).ok).toBe(true)
+    expect(state.settings.pet.edge.enabled).toBe(true)
+    expect(state.settings.pet.edge.horizontalImage).toMatch(
+      /^edge-horizontal-[a-f0-9-]{36}\.gif$/
+    )
+    expect(state.settings.pet.edge.verticalImage).toMatch(/^edge-vertical-[a-f0-9-]{36}\.gif$/)
+    expect((await manager.edgePreview('horizontal')).ok).toBe(true)
+    await manager.updateEdge({ kind: 'remove', source: 'horizontal' })
+    expect(state.settings.pet.edge.horizontalImage).toBeUndefined()
+    expect(state.settings.pet.edge.enabled).toBe(true)
+    await manager.updateEdge({ kind: 'remove', source: 'vertical' })
+    expect(state.settings.pet.edge.verticalImage).toBeUndefined()
+    expect(state.settings.pet.edge.enabled).toBe(false)
+  })
+
+  it('snaps to the nearest edge on drag end with a quarter visible', async () => {
+    vi.useFakeTimers()
+    try {
+      state.settings.pet.edge.enabled = true
+      manager.show()
+      const window = h.windows[0]
+      h.cursor = { x: 600, y: 600 }
+      window.setPosition(-100, 326)
+      await manager.dragEnd()
+      expect(state.settings.pet.edge.snappedSide).toBe('left')
+      expect(state.settings.pet.x).toBe(-237)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(manager.runtime().edge?.side).toBe('left')
+      expect(manager.runtime().edge?.mirror).toBe('none')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('peeks out on hover and retracts after the cursor leaves', async () => {
+    vi.useFakeTimers()
+    try {
+      state.settings.pet.edge.enabled = true
+      manager.show()
+      const window = h.windows[0]
+      h.cursor = { x: 600, y: 600 }
+      window.setPosition(-100, 326)
+      await manager.dragEnd()
+      await vi.advanceTimersByTimeAsync(300)
+      h.cursor = { x: 20, y: 650 }
+      await vi.advanceTimersByTimeAsync(90)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(manager.runtime().edge).toBeUndefined()
+      h.cursor = { x: 600, y: 600 }
+      await vi.advanceTimersByTimeAsync(180)
+      await vi.advanceTimersByTimeAsync(250)
+      expect(manager.runtime().edge?.side).toBe('left')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('auto-hides to the nearest edge when idle', async () => {
+    vi.useFakeTimers()
+    try {
+      state.settings.pet.edge.enabled = true
+      state.settings.pet.edge.idleHide = true
+      state.settings.pet.edge.idleHideSeconds = 10
+      h.cursor = { x: 600, y: 600 }
+      manager.show()
+      await vi.advanceTimersByTimeAsync(11_000)
+      expect(state.settings.pet.edge.snappedSide).toBeTruthy()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(manager.runtime().edge).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reveals fully before showing a bubble while attached', async () => {
+    vi.useFakeTimers()
+    try {
+      state.settings.pet.edge.enabled = true
+      manager.show()
+      const window = h.windows[0]
+      h.cursor = { x: 600, y: 600 }
+      window.setPosition(-100, 326)
+      await manager.dragEnd()
+      await vi.advanceTimersByTimeAsync(300)
+      manager.sendBubble({ id: 'reminder', text: 'Reminder', actions: [] })
+      expect(manager.runtime().bubble).toBeNull()
+      await vi.advanceTimersByTimeAsync(250)
+      expect(manager.runtime().bubble?.id).toBe('reminder')
+      expect(window.bounds.x).toBeGreaterThanOrEqual(0)
+      expect(window.bounds.y + window.bounds.height).toBeLessThanOrEqual(800)
+      expect(state.settings.pet.edge.snappedSide).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('restores a snapped side and mirrors the right edge', () => {
+    state.settings.pet.edge.enabled = true
+    state.settings.pet.edge.snappedSide = 'right'
+    state.settings.pet.edge.horizontalImage =
+      'edge-horizontal-123e4567-e89b-12d3-a456-426614174000.png'
+    manager.show()
+    expect(manager.runtime().edge?.side).toBe('right')
+    expect(manager.runtime().edge?.mirror).toBe('x')
+    expect(manager.runtime().edge?.imageUrl).toBeUndefined()
+  })
+
+  it('installs built-in samples and enables edge/motion demos', async () => {
+    await manager.installSamples()
+    expect(state.settings.pet.edge).toMatchObject({
+      enabled: true,
+      peek: true,
+      idleHide: true,
+      idleHideSeconds: 60,
+      horizontalImage: PET_SAMPLE_FILES.horizontal,
+      verticalImage: PET_SAMPLE_FILES.vertical
+    })
+    expect(state.settings.pet.motions).toMatchObject({
+      enabled: true,
+      automatic: {
+        idle: PET_SAMPLE_FILES.idle,
+        drag: PET_SAMPLE_FILES.drag,
+        click: PET_SAMPLE_FILES.click
+      }
+    })
+    for (const filename of Object.values(PET_SAMPLE_FILES)) {
+      expect(existsSync(join(h.dir, 'pets', filename))).toBe(true)
+    }
+    expect((await manager.edgePreview('horizontal')).ok).toBe(true)
   })
 })

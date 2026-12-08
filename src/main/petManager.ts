@@ -1,17 +1,21 @@
 import { t } from '../shared/i18n'
-import { BrowserWindow, Menu, dialog, nativeImage, screen, app } from 'electron'
+import { BrowserWindow, Menu, dialog, nativeImage, screen, app, type Display } from 'electron'
 import { join } from 'node:path'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { inspectPetImage, PET_IMAGE_MAX_BYTES } from './petImage'
 import { associatedPetCon, petName } from '../shared/petChat'
 import { PET_MOTION_KEYWORD_LIMIT, PET_MOTION_KINDS, PET_MOTION_PROMPT_LIMIT, validatePetMotionTarget } from '../shared/petMotions'
-import { stat, readFile, writeFile, rm } from 'node:fs/promises'
+import { stat, readFile, writeFile, rm, copyFile } from 'node:fs/promises'
 import type {
   AppState,
   NavigatePayload,
   PetAction,
   PetBubble,
+  PetEdgeRuntime,
+  PetEdgeSide,
+  PetEdgeSource,
+  PetEdgeUpdate,
   PetMotionTarget,
   PetMotionUpdate,
   PetRuntime,
@@ -25,11 +29,33 @@ import { ensureDataDirs, paths, resourcePath } from './paths'
 import { loadRoute } from './windows'
 import { showSystemNotification } from './notifications'
 import { clamp } from './util'
+import {
+  PET_CHAT_HEIGHT,
+  PET_EDGE_SNAP_PX,
+  PET_SPRITE_SIZES,
+  PET_WINDOW_HEIGHT,
+  PET_WINDOW_WIDTH,
+  adjacentEdge,
+  bubbleSafeFrame,
+  clampForOffscreen,
+  hiddenPosition,
+  nearestEdge,
+  peekPosition,
+  petAnchorY,
+  petSpriteRect,
+  windowYFromAnchor
+} from '../shared/petGeometry'
+import {
+  edgeMirrorForSide,
+  edgeSourceForSide,
+  isPetEdgeImageName,
+  validatePetEdgeSource,
+  validatePetEdgeUpdate
+} from '../shared/petEdge'
+import { PET_SAMPLE_DIR, PET_SAMPLE_FILES } from '../shared/petSamples'
 
-const PET_WINDOW_WIDTH = 380
-const PET_WINDOW_HEIGHT = 450
-const PET_CHAT_HEIGHT = 640
-const PET_SIZES_PX: Record<string, number> = { sm: 140, md: 190, lg: 250 }
+const PET_SIZES_PX: Record<string, number> = PET_SPRITE_SIZES
+const IDLE_TICK_MS = 1000
 
 export interface PetManagerDeps {
   getState: () => AppState
@@ -62,6 +88,17 @@ export class PetManager {
   private imageCache = new Map<string, { url: string; durationMs: number }>()
   private keywordMotion: PetRuntime['keywordMotion']
   private motionTimer: NodeJS.Timeout | undefined
+  private edgeSide: PetEdgeSide | null = null
+  private edgePhase: 'detached' | 'attached' | 'attaching' | 'peeking' | 'retracting' | 'revealing' = 'detached'
+  private edgeAnimTimer: NodeJS.Timeout | null = null
+  private edgeAnimToken = 0
+  private peekArmed = true
+  private peekExitTicks = 0
+  private hoverOverPet = false
+  private idleTimer: NodeJS.Timeout | null = null
+  private lastActivityAt = Date.now()
+  private pendingBubble: PetBubble | null = null
+  private pendingBubbleHeight = PET_WINDOW_HEIGHT
 
   private chatLifecycle = { cancel: () => {}, settingsChanged: () => {} }
   setChatLifecycle(handlers: typeof this.chatLifecycle): void {
@@ -69,29 +106,54 @@ export class PetManager {
   }
   constructor(private readonly deps: PetManagerDeps) {}
 
-  private frameForBubble(): void {
+  private displayFor(bounds: { x: number; y: number; width: number; height: number }): Display {
+    const match =
+      typeof screen.getDisplayMatching === 'function'
+        ? screen.getDisplayMatching(bounds)
+        : undefined
+    if (match) return match
+    const sprite = petSpriteRect(bounds, this.sizePx())
+    return screen.getDisplayNearestPoint({
+      x: sprite.x + sprite.width / 2,
+      y: sprite.y + sprite.height / 2
+    })
+  }
+
+  private sizePx(): number {
+    return PET_SIZES_PX[this.petSettings().size] || 190
+  }
+
+  private resizeForBubble(clampToArea: boolean): void {
     if (!this.window || this.window.isDestroyed()) return
     const bounds = this.window.getBounds()
-    const area = screen.getDisplayNearestPoint({
-      x: bounds.x + bounds.width / 2,
-      y: bounds.y + bounds.height / 2
-    }).workArea
-    const height = Math.min(
-      this.lastBubble?.kind === 'chat' ? PET_CHAT_HEIGHT : PET_WINDOW_HEIGHT,
-      area.height
-    )
+    const area = this.displayFor(bounds).workArea
+    const targetHeight =
+      this.lastBubble?.kind === 'chat' || this.pendingBubble?.kind === 'chat'
+        ? PET_CHAT_HEIGHT
+        : PET_WINDOW_HEIGHT
     const width = Math.min(PET_WINDOW_WIDTH, area.width)
-    if (bounds.height === height && bounds.width === width) return
-    this.window.setBounds({
-      width,
-      height,
-      x: Math.round(clamp(bounds.x, area.x, area.x + area.width - width)),
-      y: Math.round(clamp(bounds.y + bounds.height - height, area.y, area.y + area.height - height))
-    })
+    const height = Math.min(targetHeight, area.height)
+    if (!clampToArea && bounds.height === height && bounds.width === width) return
+    if (clampToArea) {
+      this.window.setBounds(bubbleSafeFrame(bounds, height, area))
+      return
+    }
+    const anchorY = petAnchorY(bounds.y, bounds.height)
+    const x = Math.round(clamp(bounds.x, area.x, area.x + area.width - width))
+    const y = Math.round(
+      clamp(windowYFromAnchor(anchorY, height), area.y, area.y + area.height - height)
+    )
+    this.window.setBounds({ width, height, x, y })
+  }
+
+  private frameForBubble(): void {
+    this.resizeForBubble(true)
   }
 
   openChat(): void {
     if (this.locked || this.dragging || !this.canShow()) return
+    this.ensureRevealedImmediately(PET_CHAT_HEIGHT)
+    this.markActivity()
     if (this.lastBubble?.kind === 'chat') {
       this.frameForBubble()
       this.window?.show()
@@ -115,6 +177,8 @@ export class PetManager {
 
   showChat(text: string, busy = false, error = false, truncated = false, system = false): void {
     if (this.locked || this.dragging || !this.canShow()) return
+    this.ensureRevealedImmediately(PET_CHAT_HEIGHT)
+    this.markActivity()
     this.sendBubble({
       id: `pet-chat-${randomUUID()}`,
       kind: 'chat',
@@ -132,16 +196,28 @@ export class PetManager {
 
   private reclamp(): void {
     if (!this.window || this.window.isDestroyed()) return
-    const [x, y] = this.window.getPosition()
-    const position = this.clampPosition(x, y)
-    if (position.x !== x || position.y !== y) {
-      this.window.setPosition(position.x, position.y)
-      const savedY = position.y + Math.max(0, this.window.getBounds().height - PET_WINDOW_HEIGHT)
-      void this.deps.updateSettings((settings) => {
-        settings.pet.x = position.x
-        settings.pet.y = savedY
-      })
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const size = this.sizePx()
+    this.cancelEdgeAnimation()
+    if (this.edgeSide) {
+      const side = this.edgeSide
+      const position =
+        this.edgePhase === 'peeking'
+          ? peekPosition(bounds, size, side, area)
+          : hiddenPosition(bounds, size, side, area)
+      const target = { x: position.x, y: windowYFromAnchor(position.anchorY, bounds.height) }
+      this.window.setPosition(target.x, target.y)
+      if (this.edgePhase !== 'peeking') this.edgePhase = 'attached'
+      void this.persistPosition(target.x, position.anchorY, side)
+    } else {
+      const position = clampForOffscreen(bounds, size, area)
+      if (position.x !== bounds.x || position.y !== bounds.y) {
+        this.window.setPosition(position.x, position.y)
+        void this.persistPosition(position.x, petAnchorY(position.y, bounds.height), null)
+      }
     }
+    this.pushRuntime()
   }
 
   private petSettings(): PetSettings {
@@ -162,23 +238,217 @@ export class PetManager {
             x: primary.x + primary.width - PET_WINDOW_WIDTH - 24,
             y: primary.y + primary.height - PET_WINDOW_HEIGHT - 24
           }
-    return this.clampPosition(saved.x, saved.y)
+    const bounds = { x: saved.x, y: saved.y, width: PET_WINDOW_WIDTH, height: PET_WINDOW_HEIGHT }
+    const size = this.sizePx()
+    const area = this.displayFor(bounds).workArea
+    if (pet.enabled && pet.edge.enabled && pet.edge.snappedSide) {
+      const position = hiddenPosition(bounds, size, pet.edge.snappedSide, area)
+      return { x: position.x, y: windowYFromAnchor(position.anchorY, PET_WINDOW_HEIGHT) }
+    }
+    return clampForOffscreen(bounds, size, area)
   }
 
-  private clampPosition(x: number, y: number): { x: number; y: number } {
-    const point = { x: x + PET_WINDOW_WIDTH / 2, y: y + PET_WINDOW_HEIGHT / 2 }
-    const display = screen.getDisplayNearestPoint(point)
-    const area = display.workArea
-    return {
-      x: Math.round(clamp(x, area.x, area.x + area.width - PET_WINDOW_WIDTH)),
-      y: Math.round(
-        clamp(
-          y,
-          area.y,
-          area.y + area.height - (this.window?.getBounds().height || PET_WINDOW_HEIGHT)
-        )
-      )
+  private markActivity(): void {
+    this.lastActivityAt = Date.now()
+  }
+
+  private async persistPosition(
+    x: number,
+    anchorY: number,
+    side: PetEdgeSide | null
+  ): Promise<void> {
+    await this.deps.updateSettings((settings) => {
+      settings.pet.x = x
+      settings.pet.y = anchorY
+      if (side) settings.pet.edge.snappedSide = side
+      else delete settings.pet.edge.snappedSide
+    })
+  }
+
+  private cancelEdgeAnimation(): void {
+    if (this.edgeAnimTimer) clearInterval(this.edgeAnimTimer)
+    this.edgeAnimTimer = null
+    this.edgeAnimToken += 1
+  }
+
+  private animateWindowTo(
+    target: { x: number; y: number },
+    durationMs: number,
+    done?: () => void
+  ): void {
+    if (!this.window || this.window.isDestroyed()) {
+      done?.()
+      return
     }
+    this.cancelEdgeAnimation()
+    const token = this.edgeAnimToken
+    const start = this.window.getPosition()
+    const startedAt = Date.now()
+    if (durationMs <= 0) {
+      this.window.setPosition(target.x, target.y)
+      done?.()
+      return
+    }
+    const tick = (): void => {
+      if (token !== this.edgeAnimToken) return
+      if (!this.window || this.window.isDestroyed()) {
+        this.cancelEdgeAnimation()
+        return
+      }
+      const t = Math.min(1, (Date.now() - startedAt) / durationMs)
+      const eased = 1 - Math.pow(1 - t, 3)
+      this.window.setPosition(
+        Math.round(start[0] + (target.x - start[0]) * eased),
+        Math.round(start[1] + (target.y - start[1]) * eased)
+      )
+      if (t >= 1) {
+        if (this.edgeAnimTimer) clearInterval(this.edgeAnimTimer)
+        this.edgeAnimTimer = null
+        done?.()
+      }
+    }
+    this.edgeAnimTimer = setInterval(tick, 16)
+    this.edgeAnimTimer.unref()
+    tick()
+  }
+
+  private edgeImage(side: PetEdgeSide): { url: string; durationMs: number } | undefined {
+    const source = edgeSourceForSide(side)
+    const edge = this.petSettings().edge
+    const filename = source === 'horizontal' ? edge.horizontalImage : edge.verticalImage
+    if (!filename || !isPetEdgeImageName(filename)) return undefined
+    return this.petImage(join(paths.petsDir(), filename))
+  }
+
+  private runtimeEdge(): PetEdgeRuntime | undefined {
+    if (!this.edgeSide || this.edgePhase === 'detached' || this.edgePhase === 'peeking') {
+      return undefined
+    }
+    return {
+      side: this.edgeSide,
+      peeking: false,
+      animating:
+        this.edgePhase === 'attaching' ||
+        this.edgePhase === 'retracting' ||
+        this.edgePhase === 'revealing',
+      imageUrl: this.edgeImage(this.edgeSide)?.url,
+      mirror: edgeMirrorForSide(this.edgeSide)
+    }
+  }
+
+  private attachEdge(side: PetEdgeSide, animate = true, persist = true): void {
+    if (!this.window || this.window.isDestroyed()) return
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const position = hiddenPosition(bounds, this.sizePx(), side, area)
+    const target = { x: position.x, y: windowYFromAnchor(position.anchorY, bounds.height) }
+    this.cancelEdgeAnimation()
+    this.edgeSide = side
+    this.edgePhase = 'attaching'
+    this.peekArmed = false
+    this.pendingBubble = null
+    this.markActivity()
+    this.pushRuntime()
+    if (persist) void this.persistPosition(target.x, position.anchorY, side)
+    const distance = Math.hypot(target.x - bounds.x, target.y - bounds.y)
+    const duration = animate ? Math.min(420, Math.max(180, 180 + distance * 0.2)) : 0
+    this.animateWindowTo(target, duration, () => {
+      if (this.edgeSide !== side) return
+      this.edgePhase = 'attached'
+      this.pushRuntime()
+    })
+  }
+
+  private startPeek(): void {
+    if (!this.window || !this.edgeSide || this.edgePhase !== 'attached') return
+    const side = this.edgeSide
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const position = peekPosition(bounds, this.sizePx(), side, area)
+    const target = { x: position.x, y: windowYFromAnchor(position.anchorY, bounds.height) }
+    this.edgePhase = 'revealing'
+    this.peekExitTicks = 0
+    this.markActivity()
+    this.pushRuntime()
+    void this.persistPosition(target.x, position.anchorY, side)
+    this.animateWindowTo(target, 180, () => {
+      if (this.edgeSide !== side) return
+      this.edgePhase = 'peeking'
+      this.pushRuntime()
+    })
+  }
+
+  private retractToEdge(): void {
+    if (!this.window || !this.edgeSide) return
+    const side = this.edgeSide
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const position = hiddenPosition(bounds, this.sizePx(), side, area)
+    const target = { x: position.x, y: windowYFromAnchor(position.anchorY, bounds.height) }
+    this.edgePhase = 'retracting'
+    this.peekExitTicks = 0
+    this.pushRuntime()
+    void this.persistPosition(target.x, position.anchorY, side)
+    this.animateWindowTo(target, 180, () => {
+      if (this.edgeSide !== side) return
+      this.edgePhase = 'attached'
+      this.peekArmed = true
+      this.pushRuntime()
+    })
+  }
+
+  private ensureRevealedImmediately(height: number): void {
+    if (!this.window || this.window.isDestroyed() || !this.edgeSide) return
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const frame = bubbleSafeFrame(bounds, height, area)
+    this.cancelEdgeAnimation()
+    this.window.setBounds(frame)
+    this.edgeSide = null
+    this.edgePhase = 'detached'
+    this.pendingBubble = null
+    this.peekArmed = true
+    this.markActivity()
+    void this.persistPosition(frame.x, petAnchorY(frame.y, frame.height), null)
+    this.pushRuntime()
+  }
+
+  private startIdleWatch(): void {
+    this.stopIdleWatch()
+    this.idleTimer = setInterval(() => this.checkIdleHide(), IDLE_TICK_MS)
+    this.idleTimer.unref()
+  }
+
+  private stopIdleWatch(): void {
+    if (this.idleTimer) clearInterval(this.idleTimer)
+    this.idleTimer = null
+  }
+
+  private canPeek(): boolean {
+    return (
+      this.visible &&
+      !this.locked &&
+      !this.dragging &&
+      !this.lastBubble &&
+      !this.pendingBubble &&
+      this.petSettings().edge.enabled &&
+      this.petSettings().edge.peek
+    )
+  }
+
+  private checkIdleHide(): void {
+    if (!this.window || this.window.isDestroyed() || !this.visible || this.locked || this.dragging) {
+      return
+    }
+    if (this.edgeSide || this.hoverOverPet || this.lastBubble || this.pendingBubble) return
+    if (this.deps.isMainVisible()) return
+    const edge = this.petSettings().edge
+    if (!edge.enabled || !edge.idleHide) return
+    if (Date.now() - this.lastActivityAt < edge.idleHideSeconds * 1000) return
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const side = nearestEdge(petSpriteRect(bounds, this.sizePx()), area)
+    this.attachEdge(side, true, true)
   }
 
   private ensureWindow(): BrowserWindow {
@@ -232,6 +502,11 @@ export class PetManager {
     })
     loadRoute(window, 'pet')
     this.window = window
+    if (pet.edge.enabled && pet.edge.snappedSide) {
+      this.edgeSide = pet.edge.snappedSide
+      this.edgePhase = 'attached'
+      this.peekArmed = false
+    }
     if (!this.displayListenersBound) {
       this.displayListenersBound = true
       screen.on('display-metrics-changed', () => this.reclamp())
@@ -246,10 +521,13 @@ export class PetManager {
     const window = this.ensureWindow()
     this.visible = true
     this.lastIgnore = true
+    this.hoverOverPet = false
+    this.markActivity()
     window.setIgnoreMouseEvents(true, { forward: true })
     window.showInactive()
     window.setAlwaysOnTop(this.petSettings().pinned, 'screen-saver')
     this.startHoverWatch()
+    this.startIdleWatch()
     this.pushRuntime()
   }
 
@@ -257,9 +535,23 @@ export class PetManager {
     this.chatLifecycle.cancel()
     this.clearKeywordMotion()
     this.stopDrag()
+    this.stopIdleWatch()
+    this.cancelEdgeAnimation()
     this.dragging = false
+    this.pendingBubble = null
+    this.edgeSide = null
+    this.edgePhase = 'detached'
+    this.peekArmed = true
     if (this.lastBubble?.kind === 'chat') this.lastBubble = null
-    this.frameForBubble()
+    if (this.window && !this.window.isDestroyed()) {
+      const bounds = this.window.getBounds()
+      const area = this.displayFor(bounds).workArea
+      const frame = bubbleSafeFrame(bounds, PET_WINDOW_HEIGHT, area)
+      this.window.setBounds(frame)
+      void this.persistPosition(frame.x, petAnchorY(frame.y, frame.height), null)
+    } else {
+      this.resizeForBubble(false)
+    }
     this.visible = false
     this.stopHoverWatch()
     if (this.window && !this.window.isDestroyed()) this.window.hide()
@@ -271,6 +563,11 @@ export class PetManager {
     this.clearKeywordMotion()
     this.stopDrag()
     this.stopHoverWatch()
+    this.stopIdleWatch()
+    this.cancelEdgeAnimation()
+    this.pendingBubble = null
+    this.edgeSide = null
+    this.edgePhase = 'detached'
     this.lastBubble = null
     this.visible = false
     if (this.window && !this.window.isDestroyed()) this.window.destroy()
@@ -297,29 +594,74 @@ export class PetManager {
   private updateHoverState(): void {
     if (!this.window || this.window.isDestroyed() || !this.visible) return
     if (this.dragging) {
+      this.hoverOverPet = true
+      this.markActivity()
       this.applyIgnore(false)
       return
     }
     const bounds = this.window.getBounds()
     const cursor = screen.getCursorScreenPoint()
-    const relX = cursor.x - bounds.x
-    const relY = cursor.y - bounds.y
-    if (relX < -20 || relY < -20 || relX > bounds.width + 20 || relY > bounds.height + 20) {
-      this.applyIgnore(true)
-      return
-    }
-    const size = PET_SIZES_PX[this.petSettings().size] || 190
-    const petLeft = (bounds.width - size) / 2 - 6
-    const petTop = bounds.height - 14 - size - 6
-    const petRight = (bounds.width + size) / 2 + 6
-    const petBottom = bounds.height - 8
-    const overPet = relX >= petLeft && relX <= petRight && relY >= petTop && relY <= petBottom
+    const size = this.sizePx()
+    const currentSprite = petSpriteRect(bounds, size, 6)
+    const over = (rect: { x: number; y: number; width: number; height: number }, pad = 0): boolean =>
+      cursor.x >= rect.x - pad &&
+      cursor.x <= rect.x + rect.width + pad &&
+      cursor.y >= rect.y - pad &&
+      cursor.y <= rect.y + rect.height + pad
     const overBubble =
       Boolean(this.lastBubble) &&
-      relX >= 8 &&
-      relX <= bounds.width - 8 &&
-      relY >= 0 &&
-      relY <= petTop - 2
+      cursor.x >= bounds.x + 8 &&
+      cursor.x <= bounds.x + bounds.width - 8 &&
+      cursor.y >= bounds.y &&
+      cursor.y <= currentSprite.y - 2
+    const overPet = over(currentSprite)
+    this.hoverOverPet = overPet || overBubble
+    if (this.hoverOverPet) this.markActivity()
+
+    if (
+      this.edgePhase === 'attaching' ||
+      this.edgePhase === 'retracting' ||
+      this.edgePhase === 'revealing'
+    ) {
+      this.applyIgnore(!overPet)
+      return
+    }
+
+    if (this.edgePhase === 'attached' && this.edgeSide) {
+      if (overPet) {
+        this.applyIgnore(false)
+        if (this.peekArmed && this.canPeek()) this.startPeek()
+      } else {
+        this.peekArmed = true
+        this.applyIgnore(true)
+      }
+      return
+    }
+
+    if (this.edgePhase === 'peeking' && this.edgeSide) {
+      const area = this.displayFor(bounds).workArea
+      const target = peekPosition(bounds, size, this.edgeSide, area)
+      const targetSprite = petSpriteRect(
+        {
+          x: target.x,
+          y: windowYFromAnchor(target.anchorY, bounds.height),
+          width: bounds.width,
+          height: bounds.height
+        },
+        size,
+        24
+      )
+      if (overPet || overBubble || over(targetSprite)) {
+        this.peekExitTicks = 0
+        this.applyIgnore(false)
+      } else {
+        this.peekExitTicks += 1
+        this.applyIgnore(true)
+        if (this.peekExitTicks >= 2) this.retractToEdge()
+      }
+      return
+    }
+
     this.applyIgnore(!(overPet || overBubble))
   }
 
@@ -346,8 +688,21 @@ export class PetManager {
       this.hide()
       return
     }
+    if (this.edgeSide) {
+      const source = edgeSourceForSide(this.edgeSide)
+      const filename =
+        source === 'horizontal' ? pet.edge.horizontalImage : pet.edge.verticalImage
+      if (!pet.edge.enabled || !filename) {
+        this.ensureRevealedImmediately(PET_WINDOW_HEIGHT)
+      } else if (!pet.edge.peek && this.edgePhase === 'peeking') {
+        this.retractToEdge()
+      } else if (this.edgePhase === 'attached' || this.edgePhase === 'attaching') {
+        this.attachEdge(this.edgeSide, false, false)
+      }
+    }
     if (this.canShow()) this.show()
     else this.pushRuntime()
+    this.markActivity()
   }
 
   async setActiveMode(mode: PetSettings['activeMode']): Promise<void> {
@@ -369,9 +724,19 @@ export class PetManager {
       this.chatLifecycle.cancel()
       this.clearKeywordMotion()
       this.stopDrag()
+      this.stopIdleWatch()
       this.dragging = false
       this.lastBubble = null
-      this.frameForBubble()
+      this.pendingBubble = null
+      this.cancelEdgeAnimation()
+      if (this.edgeSide) this.ensureRevealedImmediately(PET_WINDOW_HEIGHT)
+      this.edgeSide = null
+      this.edgePhase = 'detached'
+      this.peekArmed = true
+      this.resizeForBubble(false)
+    } else {
+      this.markActivity()
+      this.startIdleWatch()
     }
     this.pushRuntime()
   }
@@ -399,7 +764,7 @@ export class PetManager {
   }
 
   private motionsActive(): boolean {
-    return !this.locked && this.canShow() && this.petSettings().motions.enabled
+    return !this.locked && !this.edgeSide && this.canShow() && this.petSettings().motions.enabled
   }
 
   motionCues(): { keywords: string[]; prompt: string } | undefined {
@@ -425,7 +790,13 @@ export class PetManager {
   }
 
   runtime(): PetRuntime {
-    const { systemPrompt: _prompt, customImage, motions, ...pet } = this.petSettings()
+    const {
+      systemPrompt: _prompt,
+      customImage,
+      motions,
+      edge: _edgeSettings,
+      ...pet
+    } = this.petSettings()
     const privacy = this.deps.getState().settings.privacy
     const loggedIn = this.deps.isLoggedIn()
     const image = loggedIn && pet.builtinId === 'custom' ? this.petImage(customImage) : undefined
@@ -450,6 +821,7 @@ export class PetManager {
       automaticMotionImages,
       clickMotionMs,
       keywordMotion: enabled ? this.keywordMotion : undefined,
+      edge: this.runtimeEdge(),
       loggedIn,
       locked: this.locked,
       paused: this.locked || !this.visible,
@@ -460,6 +832,8 @@ export class PetManager {
 
   context(): PetRuntime {
     if (this.locked || this.dragging || this.lastBubble?.kind === 'chat') return this.runtime()
+    this.ensureRevealedImmediately(PET_WINDOW_HEIGHT)
+    this.markActivity()
     const state = this.deps.getState()
     const settings = state.settings
     const derived = buildDerived(state)
@@ -581,23 +955,68 @@ export class PetManager {
   sendBubble(bubble: PetBubble): void {
     if (this.locked || this.dragging) return
     if (this.lastBubble?.kind === 'chat' && bubble.kind !== 'chat') return
-    this.lastBubble = bubble
     if (!this.canShow()) {
       showSystemNotification(bubble.title || 'ConTeam', bubble.text, () => this.deps.openMain())
       return
     }
+    if (this.edgeSide) {
+      this.pendingBubble = bubble
+      this.pendingBubbleHeight = bubble.kind === 'chat' ? PET_CHAT_HEIGHT : PET_WINDOW_HEIGHT
+      this.beginBubbleReveal()
+      return
+    }
+    this.showBubbleNow(bubble)
+  }
+
+  private showBubbleNow(bubble: PetBubble): void {
+    this.lastBubble = bubble
     const window = this.ensureWindow()
     this.visible = true
     this.frameForBubble()
     window.showInactive()
     this.startHoverWatch()
+    this.startIdleWatch()
     window.webContents.send('pet:bubble', { bubble })
+    this.markActivity()
+    this.pushRuntime()
+  }
+
+  private beginBubbleReveal(): void {
+    if (!this.window || this.window.isDestroyed() || !this.edgeSide) return
+    const side = this.edgeSide
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const frame = bubbleSafeFrame(bounds, this.pendingBubbleHeight, area)
+    this.edgePhase = 'revealing'
+    this.pushRuntime()
+    this.animateWindowTo({ x: frame.x, y: frame.y }, 200, () => {
+      if (!this.window || this.window.isDestroyed()) return
+      this.window.setBounds(frame)
+      this.edgeSide = null
+      this.edgePhase = 'detached'
+      this.peekArmed = true
+      void this.persistPosition(frame.x, petAnchorY(frame.y, frame.height), null)
+      const bubble = this.pendingBubble
+      this.pendingBubble = null
+      if (!bubble) {
+        if (side) this.attachEdge(side, true, true)
+        return
+      }
+      this.showBubbleNow(bubble)
+    })
   }
 
   clearBubble(): void {
     this.chatLifecycle.cancel()
+    const wasRevealing = this.edgePhase === 'revealing' && this.edgeSide
+    const side = this.edgeSide
+    this.pendingBubble = null
     this.lastBubble = null
-    this.frameForBubble()
+    if (wasRevealing && side) {
+      this.attachEdge(side, true, true)
+    } else if (!this.edgeSide) {
+      this.frameForBubble()
+    }
     if (this.window && !this.window.isDestroyed()) {
       this.window.webContents.send('pet:bubble', { bubble: null })
     }
@@ -708,8 +1127,15 @@ export class PetManager {
     this.dragging = true
     const hadKeywordMotion = Boolean(this.keywordMotion)
     this.clearKeywordMotion()
+    this.stopIdleWatch()
+    this.cancelEdgeAnimation()
+    this.pendingBubble = null
+    const hadEdge = Boolean(this.edgeSide)
+    this.edgeSide = null
+    this.edgePhase = 'detached'
+    this.peekArmed = true
     if (this.lastBubble) this.clearBubble()
-    else if (hadKeywordMotion) this.pushRuntime()
+    else if (hadKeywordMotion || hadEdge) this.pushRuntime()
     this.dragStartCursor = screen.getCursorScreenPoint()
     const [x, y] = this.window.getPosition()
     this.dragStartPos = { x, y }
@@ -717,10 +1143,19 @@ export class PetManager {
     this.dragTimer = setInterval(() => {
       if (!this.window || this.window.isDestroyed()) return
       const cursor = screen.getCursorScreenPoint()
-      this.window.setPosition(
-        Math.round(this.dragStartPos.x + cursor.x - this.dragStartCursor.x),
-        Math.round(this.dragStartPos.y + cursor.y - this.dragStartCursor.y)
+      const bounds = this.window.getBounds()
+      const proposed = {
+        x: Math.round(this.dragStartPos.x + cursor.x - this.dragStartCursor.x),
+        y: Math.round(this.dragStartPos.y + cursor.y - this.dragStartCursor.y)
+      }
+      const area = this.displayFor({ ...bounds, x: proposed.x, y: proposed.y }).workArea
+      const clamped = clampForOffscreen(
+        { ...bounds, x: proposed.x, y: proposed.y },
+        this.sizePx(),
+        area
       )
+      this.window.setPosition(clamped.x, clamped.y)
+      this.markActivity()
     }, 16)
   }
 
@@ -732,15 +1167,26 @@ export class PetManager {
     this.stopDrag()
     this.dragging = false
     if (!this.window || this.window.isDestroyed()) return
-    const [x, y] = this.window.getPosition()
-    const position = this.clampPosition(x, y)
-    this.window.setPosition(position.x, position.y)
-    const savedY = position.y + Math.max(0, this.window.getBounds().height - PET_WINDOW_HEIGHT)
-    await this.deps.updateSettings((settings) => {
-      settings.pet.x = position.x
-      settings.pet.y = savedY
-    })
+    const bounds = this.window.getBounds()
+    const area = this.displayFor(bounds).workArea
+    const size = this.sizePx()
+    const clamped = clampForOffscreen(bounds, size, area)
+    this.window.setPosition(clamped.x, clamped.y)
+    const sprite = petSpriteRect({ ...bounds, x: clamped.x, y: clamped.y }, size)
+    const adjacent = this.petSettings().edge.enabled
+      ? adjacentEdge(sprite, area, PET_EDGE_SNAP_PX)
+      : null
+    if (adjacent) {
+      this.attachEdge(adjacent, true, true)
+    } else {
+      this.edgeSide = null
+      this.edgePhase = 'detached'
+      this.peekArmed = true
+      await this.persistPosition(clamped.x, petAnchorY(clamped.y, bounds.height), null)
+      this.pushRuntime()
+    }
     this.updateHoverState()
+    this.markActivity()
   }
 
   private stopDrag(): void {
@@ -794,14 +1240,109 @@ export class PetManager {
     }
   }
 
-  private async selectImage(motion?: PetMotionTarget): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
+  async chooseEdgeImage(source: PetEdgeSource): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
+    try {
+      return await this.selectImage(undefined, validatePetEdgeSource(source))
+    } catch (error) {
+      return { ok: false, error: (error as Error).message }
+    }
+  }
+
+  async edgePreview(source: PetEdgeSource): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
+    try {
+      const valid = validatePetEdgeSource(source)
+      const edge = this.petSettings().edge
+      const filename = valid === 'horizontal' ? edge.horizontalImage : edge.verticalImage
+      if (!filename || !isPetEdgeImageName(filename)) return { ok: false }
+      const image = this.petImage(join(paths.petsDir(), filename))
+      return image ? { ok: true, imageUrl: image.url } : { ok: false }
+    } catch (error) {
+      return { ok: false, error: (error as Error).message }
+    }
+  }
+
+  async updateEdge(input: PetEdgeUpdate): Promise<void> {
+    const update = validatePetEdgeUpdate(input)
+    let removed: string | null = null
+    await this.deps.updateSettings((settings) => {
+      if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+      const edge = settings.pet.edge
+      switch (update.kind) {
+        case 'enabled':
+          edge.enabled = update.enabled
+          if (!edge.enabled) delete edge.snappedSide
+          break
+        case 'peek':
+          edge.peek = update.enabled
+          break
+        case 'idle-hide':
+          edge.idleHide = update.enabled
+          break
+        case 'idle-seconds':
+          edge.idleHideSeconds = update.seconds
+          break
+        case 'remove': {
+          const filename =
+            update.source === 'horizontal' ? edge.horizontalImage : edge.verticalImage
+          if (update.source === 'horizontal') delete edge.horizontalImage
+          else delete edge.verticalImage
+          if (!edge.horizontalImage && !edge.verticalImage) {
+            edge.enabled = false
+            delete edge.snappedSide
+          }
+          if (filename) removed = join(paths.petsDir(), filename)
+          break
+        }
+      }
+    })
+    if (removed) await rm(removed, { force: true }).catch(() => {})
+    this.imageCache.clear()
+    await this.applySettings()
+  }
+
+  async installSamples(): Promise<void> {
+    if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+    await ensureDataDirs()
+    for (const filename of Object.values(PET_SAMPLE_FILES)) {
+      await copyFile(
+        resourcePath(PET_SAMPLE_DIR, filename),
+        join(paths.petsDir(), filename)
+      )
+    }
+    await this.deps.updateSettings((settings) => {
+      if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
+      const pet = settings.pet
+      pet.edge.horizontalImage = PET_SAMPLE_FILES.horizontal
+      pet.edge.verticalImage = PET_SAMPLE_FILES.vertical
+      pet.edge.enabled = true
+      pet.edge.peek = true
+      pet.edge.idleHide = true
+      pet.edge.idleHideSeconds = 60
+      pet.motions.enabled = true
+      pet.motions.automatic.idle = PET_SAMPLE_FILES.idle
+      pet.motions.automatic.drag = PET_SAMPLE_FILES.drag
+      pet.motions.automatic.click = PET_SAMPLE_FILES.click
+    })
+    this.imageCache.clear()
+    this.clearKeywordMotion()
+    await this.applySettings()
+  }
+
+  private async selectImage(
+    motion?: PetMotionTarget,
+    edgeSource?: PetEdgeSource
+  ): Promise<{ ok: boolean; error?: string; imageUrl?: string }> {
     if (this.locked || !this.deps.isLoggedIn())
       return { ok: false, error: t('应用已锁定，请先解锁') }
     let target: string | undefined,
       saved = false
     try {
       const result = await dialog.showOpenDialog({
-        title: motion ? t('选择桌宠动作图片') : t('选择桌宠图片'),
+        title: edgeSource
+          ? t('选择边缘隐藏图片')
+          : motion
+            ? t('选择桌宠动作图片')
+            : t('选择桌宠图片'),
         properties: ['openFile'],
         filters: [
           { name: t('图片与动图'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'apng'] }
@@ -834,13 +1375,17 @@ export class PetManager {
         extension = 'png'
       }
       await ensureDataDirs()
-      const filename = `${motion ? 'motion' : 'pet'}-${randomUUID()}.${extension}`
+      const filename = `${edgeSource ? `edge-${edgeSource}` : motion ? 'motion' : 'pet'}-${randomUUID()}.${extension}`
       target = join(paths.petsDir(), filename)
       await writeFile(target, output, { flag: 'wx' })
       await this.deps.updateSettings((settings) => {
         if (this.locked || !this.deps.isLoggedIn()) throw new Error(t('应用已锁定，请先解锁'))
         const pet = settings.pet
-        if (!motion) {
+        if (edgeSource) {
+          if (edgeSource === 'horizontal') pet.edge.horizontalImage = filename
+          else pet.edge.verticalImage = filename
+          pet.edge.enabled = true
+        } else if (!motion) {
           pet.customImage = target
           pet.builtinId = 'custom'
         } else if (motion.kind === 'keyword') {

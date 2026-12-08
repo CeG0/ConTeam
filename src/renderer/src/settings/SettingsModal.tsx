@@ -5,6 +5,7 @@ import { t } from "@shared/i18n"
 import { CON_KINDS, CON_LABELS } from '@shared/memory'
 import { MemorySettings } from './MemorySettings'
 import { PetMotionSettings } from './PetMotionSettings'
+import { PetEdgeSettings } from './PetEdgeSettings'
 import { WearableSettings } from './WearableSettings'
 import { LANGUAGES, type AppLanguage } from '@shared/i18n'
 import React, { useEffect, useState, useRef } from 'react'
@@ -1211,6 +1212,8 @@ function PetTab({
       </div>
 
       <PetMotionSettings motions={pet.motions} />
+
+      <PetEdgeSettings edge={pet.edge} />
 
       <div className="settings-block pet-persona-settings">
         <h3>{t('名字与对话设定')}</h3>

@@ -96,7 +96,7 @@ export function PetApp(): React.ReactElement {
   }, [bubble?.kind])
 
   const actionImages = runtime?.automaticMotionImages
-  const availableImages = runtime?.loggedIn && !runtime.locked && !runtime.paused && !bubble ? actionImages : undefined
+  const availableImages = runtime?.loggedIn && !runtime.locked && !runtime.paused && !runtime.edge && !bubble ? actionImages : undefined
   const idleImage = availableImages?.idle
   const clickImage = availableImages?.click
   useEffect(() => {
@@ -112,7 +112,9 @@ export function PetApp(): React.ReactElement {
   if (!runtime || !runtime.loggedIn) return <div className="pet-root" />
   const size = SIZE_PX[runtime.settings.size] || 190,
     name = petName(runtime.settings)
-  const visible = runtime.locked ? null : bubble,
+  const edge = runtime.edge,
+    edgeMode = Boolean(edge)
+  const visible = runtime.locked || edgeMode ? null : bubble,
     chat = visible?.kind === 'chat',
     busy = Boolean(visible?.busy || submitting)
   const ownedText =
@@ -243,7 +245,19 @@ export function PetApp(): React.ReactElement {
   const dragImage = dragging ? availableImages?.drag : undefined
   const restImage = restMotion ? availableImages?.[restMotion.kind] : undefined
   const motion = runtime.locked || dragging ? undefined : runtime.keywordMotion
-  const motionKey = motion?.id || (dragImage ? 'drag' : restImage ? `${restMotion?.kind}-${restMotion?.play}` : 'portrait')
+  const edgeImage = edge?.imageUrl
+  const imageUrl = motion?.imageUrl || dragImage || restImage || edgeImage || runtime.customImageUrl
+  const mirrorClass =
+    edgeImage && edge?.mirror === 'x' ? 'mirror-x' : edgeImage && edge?.mirror === 'y' ? 'mirror-y' : ''
+  const motionKey =
+    motion?.id ||
+    (dragImage
+      ? 'drag'
+      : restImage
+        ? `${restMotion?.kind}-${restMotion?.play}`
+        : edge
+          ? `edge-${edge.side}`
+          : 'portrait')
   return (
     <div
       className={`pet-root ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''} ${runtime.paused ? 'paused' : ''}`}
@@ -371,7 +385,7 @@ export function PetApp(): React.ReactElement {
       ) : null}
       <div className="pet-stage">
         <div
-          className={`pet-hit pet-sprite ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''}`}
+          className={`pet-hit pet-sprite ${dragging ? 'dragging' : ''} ${runtime.locked ? 'locked' : ''} ${edgeMode ? `edge-mode edge-${edge?.side}` : ''}`}
           style={{ width: size, height: size }}
           onPointerDown={(e) => {
             if (runtime.locked || e.button !== 0) return
@@ -417,13 +431,15 @@ export function PetApp(): React.ReactElement {
               : t('点击或右键交流 · 拖动移动 · 更多操作打开菜单')
           }
         >
-          <PetAvatar
-            key={motionKey}
-            variant={runtime.settings.builtinId}
-            imageUrl={motion?.imageUrl || dragImage || restImage || runtime.customImageUrl}
-            name={name}
-            mood={runtime.locked ? 'sleepy' : 'happy'}
-          />
+          <div className={`pet-edge-mirror ${mirrorClass}`}>
+            <PetAvatar
+              key={motionKey}
+              variant={runtime.settings.builtinId}
+              imageUrl={imageUrl}
+              name={name}
+              mood={runtime.locked ? 'sleepy' : 'happy'}
+            />
+          </div>
           <span className={`pet-mode-chip ${runtime.locked ? 'locked' : ''}`}>
             {runtime.locked ? modeLabel : `${name} · ${modeLabel}`}
           </span>

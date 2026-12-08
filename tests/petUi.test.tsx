@@ -20,6 +20,10 @@ const h = vi.hoisted(() => ({
       chatPreview: vi.fn(),
       update: vi.fn(),
       chooseImage: vi.fn(),
+      chooseEdgeImage: vi.fn(),
+      edgePreview: vi.fn(),
+      updateEdge: vi.fn(),
+      installSamples: vi.fn(),
       setIgnore: vi.fn(),
       dragStart: vi.fn(),
       dragMove: vi.fn(),
@@ -101,6 +105,10 @@ function setup(language: AppLanguage = 'zh-CN'): PublicState {
     if (action.kind === 'ai-chat') emit({ id: 'chat', kind: 'chat', text: 'Welcome', actions: [] })
   })
   h.api.pet.clearBubble.mockImplementation(async () => emit(null))
+  h.api.pet.edgePreview.mockResolvedValue({ ok: false })
+  h.api.pet.chooseEdgeImage.mockResolvedValue({ ok: true })
+  h.api.pet.updateEdge.mockImplementation(async () => useApp.getState().state!)
+  h.api.pet.installSamples.mockImplementation(async () => useApp.getState().state!)
   h.api.pet.chatCancel.mockImplementation(async () =>
     emit({ id: 'chat', kind: 'chat', text: t('已停止生成'), system: true, actions: [] })
   )
@@ -413,4 +421,61 @@ describe('companion settings and languages', () => {
       expect(screen.getByRole('button', { name: t('发送') })).toBeTruthy()
     }
   )
+})
+
+describe('edge hiding UI', () => {
+  it('renders the edge image, mirror class, and suppresses bubbles', async () => {
+    setup()
+    h.value = {
+      ...h.value,
+      bubble: { id: 'bubble', text: 'Bubble text', actions: [] },
+      automaticMotionImages: { idle: 'data:image/gif;base64,SURMRQ==' },
+      edge: {
+        side: 'right',
+        peeking: false,
+        animating: false,
+        imageUrl: 'data:image/png;base64,RUVER0U=',
+        mirror: 'x'
+      }
+    }
+    const view = render(<PetApp />)
+    const image = await screen.findByAltText('Mimi')
+    expect(image.getAttribute('src')).toBe('data:image/png;base64,RUVER0U=')
+    expect(view.container.querySelector('.pet-edge-mirror.mirror-x')).toBeTruthy()
+    expect(view.container.querySelector('.pet-sprite.edge-mode.edge-right')).toBeTruthy()
+    expect(screen.queryByText('Bubble text')).toBeNull()
+  })
+
+  it('uploads edge images and saves edge toggles', async () => {
+    setup()
+    h.api.pet.chooseEdgeImage.mockResolvedValue({
+      ok: true,
+      imageUrl: 'data:image/png;base64,RUVER0U='
+    })
+    h.api.pet.updateEdge.mockImplementation(async () => useApp.getState().state!)
+    render(<SettingsModal initialTab="pet" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: t('启用贴边隐藏') }))
+    await waitFor(() =>
+      expect(h.api.pet.updateEdge).toHaveBeenCalledWith({ kind: 'enabled', enabled: true })
+    )
+    fireEvent.click(screen.getAllByRole('button', { name: t('上传边缘图片') })[0])
+    await waitFor(() => expect(h.api.pet.chooseEdgeImage).toHaveBeenCalledWith('horizontal'))
+    fireEvent.click(screen.getByRole('button', { name: t('悬停时探出') }))
+    await waitFor(() =>
+      expect(h.api.pet.updateEdge).toHaveBeenCalledWith({ kind: 'peek', enabled: false })
+    )
+    fireEvent.click(screen.getByRole('button', { name: t('无操作时自动隐藏') }))
+    await waitFor(() =>
+      expect(h.api.pet.updateEdge).toHaveBeenCalledWith({ kind: 'idle-hide', enabled: true })
+    )
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${t('空闲时间（秒）')}`)), {
+      target: { value: '30' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: t('保存空闲时间') }))
+    await waitFor(() =>
+      expect(h.api.pet.updateEdge).toHaveBeenCalledWith({ kind: 'idle-seconds', seconds: 30 })
+    )
+    fireEvent.click(screen.getByRole('button', { name: t('加载内置示例') }))
+    await waitFor(() => expect(h.api.pet.installSamples).toHaveBeenCalledTimes(1))
+  })
 })

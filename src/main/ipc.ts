@@ -31,6 +31,8 @@ import type {
   LoginInput,
   NavigatePayload,
   PetAction,
+  PetEdgeSource,
+  PetEdgeUpdate,
   PetMotionTarget,
   PetMotionUpdate,
   PetSettings,
@@ -1744,6 +1746,28 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     const result = await pet.chooseMotion(target)
     if (result.ok) broadcastState()
     return result
+  })
+  handle('pet:choose-edge-image', async (_event, source: PetEdgeSource) => {
+    requireUnlocked(session)
+    const result = await pet.chooseEdgeImage(source)
+    if (result.ok) broadcastState()
+    return result
+  })
+  handle('pet:edge-preview', async (_event, source: PetEdgeSource) => {
+    requireUnlocked(session)
+    return pet.edgePreview(source)
+  })
+  handle('pet:update-edge', async (_event, update: PetEdgeUpdate) => {
+    requireUnlocked(session)
+    await pet.updateEdge(update)
+    broadcastState()
+    return currentPublicState(store, session)
+  })
+  handle('pet:install-samples', async () => {
+    requireUnlocked(session)
+    await pet.installSamples()
+    broadcastState()
+    return currentPublicState(store, session)
   })
   handle('pet:update-motions', async (_event, update: PetMotionUpdate) => {
     requireUnlocked(session)
