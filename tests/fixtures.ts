@@ -1,5 +1,6 @@
 import type { AppState, PublicSettings } from '../src/shared/types'
 import { defaultMemorySettings, emptyMemories } from '../src/shared/memory'
+import { defaultPetEdgeSettings } from '../src/shared/petEdge'
 
 export function testSettings(overrides: Partial<PublicSettings> = {}): PublicSettings {
   return {
@@ -41,7 +42,8 @@ export function testSettings(overrides: Partial<PublicSettings> = {}): PublicSet
       mode: 'auto',
       activeMode: 'economy',
       periodicReminder: true,
-      motions: { enabled: false, prompt: '', automatic: {}, keywords: [] }
+      motions: { enabled: false, prompt: '', automatic: {}, keywords: [] },
+      edge: defaultPetEdgeSettings()
     },
     reminders: {
       dailyCheckin: '20:00',
