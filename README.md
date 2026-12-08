@@ -1,8 +1,8 @@
-# ConTeam · Consultant Team V1.4.7
+# ConTeam · Consultant Team V1.4.8
 
 ConTeam 是一款面向 Windows 的本地桌面应用，包含经济、计划、饮食与健康四个 Con。可自定义的桌宠负责记账与计划提醒。数据默认保存在本机，AI 功能使用用户配置的 OpenAI 兼容接口。
 
-当前版本 **1.4.7** 新增健康 Con，并修复经济 Con 的补记日期和每日资产波动。
+当前版本 **1.4.8** 新增桌宠贴边隐藏、悬停探出与空闲自动躲藏，并内置一键加载的示例素材。
 
 ---
 
@@ -151,7 +151,7 @@ Electron 主进程通过 HTTPS 拉取、校验并按自然日合并设备读数�
 - 计划模式：点击询问计划完成情况；未完成时可直接跳转勾选。
 - 右键气泡提供 AI 对话与常用入口；「更多操作」菜单保留打开主界面、模式、置顶、锁定位置、大小、更换形象、隐藏、退出。
 - 透明区域鼠标穿透（主进程按光标位置动态切换点击命中，避免挡住桌面）。
-- 贴边隐藏：拖到屏幕工作区边缘松手后只露约 1/4，可上传左右、上下两张边缘图（自动镜像成四边）；鼠标靠近自动探出，空闲可自动躲到最近边。
+- 贴边隐藏：拖到屏幕工作区边缘松手后只露约 1/4，可上传左右、上下两张边缘图（自动镜像成四边）；鼠标靠近自动探出，空闲可自动躲到最近边。设置内置示例素材，可一键加载体验。
 
 ### 语言与地区
 
@@ -194,7 +194,7 @@ npm run typecheck    # 主进程/渲染层 TypeScript 检查
 npm test             # Vitest 单元测试
 npm run i18n:check   # 检查四种语言资源与界面覆盖
 npm run build        # 检查语言资源并构建 out/
-npm run dist         # 构建并打出 release/ConTeam-1.4.7-portable.exe
+npm run dist         # 构建并打出 release/ConTeam-1.4.8-portable.exe
 ```
 
 图标生成（一般无需重复执行）：
@@ -225,7 +225,7 @@ npm run mock-ai      # http://127.0.0.1:8787/api/paas/v4 · 模型 mock-conteam 
 `npm run dist` 使用 electron-builder 生成 **单文件 portable exe**：
 
 ```
-release/ConTeam-1.4.7-portable.exe
+release/ConTeam-1.4.8-portable.exe
 ```
 
 - 目标：Windows x64 portable，无安装过程；首次启动会自解压到临时目录，启动略慢。
@@ -319,7 +319,7 @@ resources/              # 托盘/窗口图标（extraResources）
 
 ## 版本
 
-V1.4.7 · 2026-12-07
+V1.4.8 · 2026-12-08
 
 > 本地目录 `期望/` 仅保留在工作区，通过 `.git/info/exclude` 排除；`.claude/settings.json` 纳入版本库以共享 Claude Code 的 git 守卫规则，个人配置 `.claude/settings.local.json` 已在 `.gitignore` 中忽略。
 

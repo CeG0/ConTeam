@@ -1,6 +1,6 @@
 {
   "name": "conteam",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "description": "Consultant Team (ConTeam) - local finance and plan desktop assistant",
   "main": "out/main/index.js",
   "author": "ConTeam",
