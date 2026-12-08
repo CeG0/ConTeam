@@ -98,7 +98,7 @@ function clampPerpendicularX(x: number, size: number, area: PetRect): number {
 
 function clampPerpendicularAnchor(anchorY: number, size: number, area: PetRect): number {
   const { topOffset, spriteBottomOffset } = perpendicularBounds(size)
-  return clamp(anchorY, area.y + topOffset, area.y + area.height - spriteBottomOffset)
+  return clamp(anchorY, area.y - topOffset, area.y + area.height - spriteBottomOffset)
 }
 
 export interface PetHiddenPosition {
@@ -123,7 +123,7 @@ export function hiddenPosition(
   if (side === 'left') x = area.x - (size - visible) - dx
   else if (side === 'right') x = area.x + area.width - visible - dx
   else if (side === 'top') anchorY = area.y - (size - visible) - topOffset
-  else anchorY = area.y + area.height - visible + topOffset
+  else anchorY = area.y + area.height - visible - topOffset
 
   if (side === 'left' || side === 'right') {
     anchorY = clampPerpendicularAnchor(anchorY, size, area)
@@ -149,7 +149,7 @@ export function peekPosition(
 
   if (side === 'left') x = area.x + gap - dx
   else if (side === 'right') x = area.x + area.width - gap - dx - size
-  else if (side === 'top') anchorY = area.y + gap + topOffset
+  else if (side === 'top') anchorY = area.y + gap - topOffset
   else anchorY = area.y + area.height - gap - spriteBottomOffset
 
   if (side === 'left' || side === 'right') {

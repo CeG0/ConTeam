@@ -127,6 +127,7 @@ const api: ConTeamApi = {
     chooseEdgeImage: (source) => ipcRenderer.invoke('pet:choose-edge-image', source),
     edgePreview: (source) => ipcRenderer.invoke('pet:edge-preview', source),
     updateEdge: (update) => ipcRenderer.invoke('pet:update-edge', update),
+    installSamples: () => ipcRenderer.invoke('pet:install-samples'),
     updateMotions: (update) => ipcRenderer.invoke('pet:update-motions', update),
     contextMenu: () => ipcRenderer.invoke('pet:context-menu'),
     dragStart: () => ipcRenderer.invoke('pet:drag-start'),
