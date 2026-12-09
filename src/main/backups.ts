@@ -210,8 +210,13 @@ export class BackupService {
     if (!migrated.settings) migrated.settings = current.settings
     migrated.settings.ai = {
       ...migrated.settings.ai,
-      apiKeyEnc: currentKey
+      apiKeyEnc: currentKey,
+      directPlanActions: false,
+      webSearchProfiles: Object.fromEntries(Object.entries(migrated.settings.ai.webSearchProfiles || {}).map(([key, profile]) => [
+        key, { ...profile, keyEnc: undefined, verifiedAt: undefined, defaultOn: false }
+      ]))
     }
+    if (migrated.aiAutomation) migrated.aiAutomation.proposals = []
     if (
       !migrated.settings.pet.customImage ||
       !existsSync(migrated.settings.pet.customImage)

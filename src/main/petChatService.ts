@@ -9,6 +9,10 @@ import { chatContextKey } from '../shared/memory'
 import { associatedPetCon, petName, PET_MESSAGE_LIMIT, PET_REPLY_LIMIT, PET_HISTORY_LIMIT } from '../shared/petChat'
 import { localDateKey } from '../shared/plans'
 import { t } from '../shared/i18n'
+import type { ChatAttachment } from '../shared/aiContracts'
+import { addTurnMaterial } from './aiTurn'
+import { runWebSearch, searchForTurn, type SearchResult } from './aiWebSearch'
+import { actionsPrompt } from './aiActions'
 
 interface Deps {
   getState(): AppState
@@ -23,7 +27,8 @@ interface Deps {
     busy?: boolean,
     error?: boolean,
     truncated?: boolean,
-    system?: boolean
+    system?: boolean,
+    search?: SearchResult
   ): void
 }
 
@@ -76,8 +81,10 @@ export class PetChatService {
       state.settings.pet.systemPrompt.trim() ||
         t('关心用户的日常、目标和心情，适度鼓励；默认使用短段落，避免冗长说教。')
     ]
-    if (state.settings.pet.shareContext)
-      system.push(buildChatSystemMessage(this.deps.context(), associatedPetCon(state.settings.pet)).content)
+    if (state.settings.pet.shareContext) {
+      const con = associatedPetCon(state.settings.pet)
+      system.push(buildChatSystemMessage(this.deps.context(), con).content, actionsPrompt(state, con))
+    }
     const controls = replyActionPrompt(this.controls(state))
     if (controls) system.push(controls)
     const history = state.settings.ai.dataScope.history
@@ -126,7 +133,7 @@ export class PetChatService {
     if (this.deps.isUnlocked())
       this.deps.display(t('桌宠对话已清空，开始新的聊天吧。'), false, false, false, true)
   }
-  async send(raw: unknown): Promise<BasicResult> {
+  async send(raw: unknown, webSearch?: boolean, attachment?: ChatAttachment): Promise<BasicResult> {
     let job: NonNullable<PetChatService['active']> | null = null
     try {
       if (!this.deps.isUnlocked()) throw new Error(t('应用已锁定，请先解锁'))
@@ -138,6 +145,7 @@ export class PetChatService {
       if (this.active) throw new Error(t('桌宠正在回复，请等待或停止当前请求'))
       if (!state.settings.ai.apiKeyEnc) throw new Error(t('请先在设置中配置 AI 接口和 API Key'))
       if (!state.settings.ai.consentAt) throw new Error(t('请先在隐私与数据中确认 AI 发送范围'))
+      const profile = searchForTurn(state.settings.ai, webSearch)
       job = { id: randomUUID(), key: this.key(state), controller: new AbortController() }
       this.active = job
       const controls = this.controls(state)
@@ -145,7 +153,7 @@ export class PetChatService {
       const preview = this.preview()
       const history = state.settings.ai.dataScope.history
         ? state.petChat
-            .filter((m) => m.contextKey === job!.key)
+            .filter((m) => m.contextKey === job!.key && !m.attachmentName)
             .slice(-12)
             .map(({ role, content }) => ({ role, content }))
         : []
@@ -155,8 +163,9 @@ export class PetChatService {
         { role: 'user' as const, content: text }
       ]
       this.deps.display(t('正在思考…'), true, false, false, true)
+      const search = profile ? await runWebSearch(state.settings.ai, profile, text, job.controller.signal) : undefined
       const reply = (
-        await this.deps.ai.complete(state.settings, messages, {
+        await this.deps.ai.complete(state.settings, addTurnMaterial(messages, search, attachment), {
           signal: job.controller.signal,
           maxTokens: 800,
           kind: 'chat',
@@ -182,7 +191,13 @@ export class PetChatService {
       await this.deps.mutate((draft) => {
         if (!valid()) throw new Error(t('已取消请求'))
         if (!truncated) {
-          const result = applyReplyActions(draft, reply, controls, referenceDate)
+          const result = applyReplyActions(draft, reply, {
+            ...controls,
+            automation: state.settings.pet.shareContext ? {
+              before: state, con: associatedPetCon(state.settings.pet), request: text,
+              direct: state.settings.ai.directPlanActions === true && !search && !attachment
+            } : undefined
+          }, referenceDate)
           truncated = result.content.length > PET_REPLY_LIMIT
           content = result.content.slice(0, PET_REPLY_LIMIT)
           motion = result.motion
@@ -193,6 +208,7 @@ export class PetChatService {
             id: `pet-user-${job!.id}`,
             role: 'user' as const,
             content: text,
+            attachmentName: attachment?.name,
             createdAt: now,
             contextKey: job!.key
           },
@@ -200,6 +216,9 @@ export class PetChatService {
             id: `pet-assistant-${job!.id}`,
             role: 'assistant' as const,
             content,
+            attachmentName: attachment?.name,
+            sources: search?.sources,
+            searchedAt: search?.searchedAt,
             createdAt: now,
             contextKey: job!.key,
             truncated: truncated || undefined
@@ -207,7 +226,8 @@ export class PetChatService {
         ].slice(-PET_HISTORY_LIMIT)
       })
       if (!valid()) return { ok: false }
-      this.deps.display(content, false, false, truncated)
+      if (search) this.deps.display(content, false, false, truncated, false, search)
+      else this.deps.display(content, false, false, truncated)
       if (motion) this.deps.playMotion?.(motion)
       return { ok: true }
     } catch (error) {

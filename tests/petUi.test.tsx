@@ -172,7 +172,7 @@ describe('companion bubble interactions', () => {
     await chat()
     fireEvent.change(screen.getByLabelText(companionInput()), { target: { value: '  Hello  ' } })
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
-    await waitFor(() => expect(h.api.pet.chatSend).toHaveBeenCalledWith('Hello'))
+    await waitFor(() => expect(h.api.pet.chatSend).toHaveBeenCalledWith('Hello', { webSearch: false, attachment: undefined }))
     expect(await screen.findByText('Mimi：Here with you.')).toBeTruthy()
     await waitFor(() =>
       expect((screen.getByLabelText(companionInput()) as HTMLTextAreaElement).value).toBe('')

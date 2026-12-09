@@ -8,6 +8,8 @@ import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 import { formatDateTime, formatTime } from '../lib/format'
 import { Badge, Button, Card, IconButton, Modal, TextInput } from '../components/ui'
+import { AiActionPanel } from '../components/AiActionPanel'
+import { AttachmentPreview, ChatSources, ChatToolButtons, useChatTools } from '../components/AiChatTools'
 
 const SUGGESTIONS = [
   t('今天资产变化怎么样？'),
@@ -24,7 +26,14 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
   const stopStreaming = useApp((store) => store.stopStreaming)
   const showToast = useApp((store) => store.showToast)
   const openModal = useApp((store) => store.openModal)
-  const [input, setInput] = useState('')
+  const [input, setInputValue] = useState('')
+  const inputVersion = useRef(0)
+  const pendingSend = useRef(false)
+  const setInput = (value: string): void => {
+    inputVersion.current += 1
+    setInputValue(value)
+  }
+  const tools = useChatTools(state?.settings.ai.webSearch, (message) => showToast(message, 'error'))
   const [sending, setSending] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [viewArchiveId, setViewArchiveId] = useState<string | null>(null)
@@ -51,7 +60,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
 
   const send = async (): Promise<void> => {
     const text = input.trim()
-    if (!text || sending || activeStreaming) return
+    if (!text || pendingSend.current || activeStreaming) return
     if (!hasKey) {
       openModal({ kind: 'settings', tab: 'ai' })
       showToast(t('请先配置 AI API Key'), 'info')
@@ -62,20 +71,27 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
       showToast(t('请先确认 AI 发送的数据范围'), 'info')
       return
     }
+    pendingSend.current = true
     setSending(true)
+    const options = tools.take()
+    setInput('')
+    const sentVersion = inputVersion.current
+    let accepted = false
     try {
-      const result = await api.ai.send(text, con)
+      const result = await api.ai.send(text, con, options)
       if (result.error) {
         showToast(result.error, 'error')
         return
       }
       if (result.requestId) {
-        setInput('')
+        accepted = true
         startStreaming(result.requestId, con)
       }
     } catch (error) {
       showToast(errorText(error), 'error')
     } finally {
+      if (!accepted && inputVersion.current === sentVersion) setInput(text)
+      pendingSend.current = false
       setSending(false)
     }
   }
@@ -225,6 +241,10 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                 <div className="chat-bubble-wrap">
                   <PrivateRegion className="chat-bubble" hiddenText={t('AI 内容已隐藏')}>
                     {message.content}
+                    {message.role === 'user' && message.attachmentName ? (
+                      <small className="ai-chat-file">{message.attachmentName}</small>
+                    ) : null}
+                    <ChatSources sources={message.sources} searchedAt={message.searchedAt} onError={(error) => showToast(error, 'error')} />
                   </PrivateRegion>
                   {message.truncated ? (
                     <span className="chat-truncated">
@@ -254,6 +274,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
             ) : null}
           </div>
 
+          <AiActionPanel con={con} />
           {!hasKey ? (
             <div className="chat-setup">
               <span>
@@ -279,7 +300,10 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
               </Button>
             </div>
           ) : (
-            <div className="chat-input-row">
+            <div className="ai-chat-composer">
+              <div className="ai-tool-row"><ChatToolButtons tools={tools} /></div>
+              <AttachmentPreview tools={tools} />
+              <div className="chat-input-row">
               <TextInput
                 value={input}
                 onChange={setInput}
@@ -291,9 +315,8 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                       : con === 'health' ? t('问问健康记录与保障方案…')
                       : t('问问今天的花销与资产变化…')
                 }
-                disabled={Boolean(activeStreaming)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
                     void send()
                   }
@@ -317,6 +340,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                   {t('发送')}
                 </Button>
               )}
+              </div>
             </div>
           )}
           <p className="chat-disclaimer">{t('AI 分析仅供参考，不构成投资建议。')}</p>

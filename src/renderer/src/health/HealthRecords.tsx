@@ -10,6 +10,7 @@ import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 import { Button, Card, EmptyState, Field, Modal, SelectInput, TextArea, TextInput } from '../components/ui'
 import { PrivacyEye, PrivacyScope, PrivateRegion, PrivateValue } from '../components/Privacy'
+import { AiRecordLock } from '../components/AiActionPanel'
 import { HEALTH_COVERAGE_LABELS, HEALTH_RECORD_LABELS } from './healthLabels'
 
 export type HealthRecordEditor = { kind: HealthRecordKind; record?: HealthRecord; plan?: HealthPlanLink }
@@ -163,6 +164,7 @@ export function HealthRecords({ kind, state, edit }: {
                 <div>
                   <PrivateValue>{({ hidden }) => <strong>{hidden ? HEALTH_RECORD_LABELS[kind] : record.title}</strong>}</PrivateValue>
                   <PrivacyEye label={HEALTH_RECORD_LABELS[kind]} />
+                  <AiRecordLock recordKey={'health:' + record.id} />
                 </div>
                 <div className="health-controls">
                   {kind === 'exam' && <Button size="sm" variant="soft" icon={<Sparkles size={15} />} loading={analyzing === record.id}

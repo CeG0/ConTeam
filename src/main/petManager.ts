@@ -1,4 +1,5 @@
 import { t } from '../shared/i18n'
+import { searchConnectionKey } from '../shared/aiContracts'
 import { BrowserWindow, Menu, dialog, nativeImage, screen, app, type Display } from 'electron'
 import { join } from 'node:path'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -175,7 +176,7 @@ export class PetManager {
     this.window?.focus()
   }
 
-  showChat(text: string, busy = false, error = false, truncated = false, system = false): void {
+  showChat(text: string, busy = false, error = false, truncated = false, system = false, search?: import('./aiWebSearch').SearchResult): void {
     if (this.locked || this.dragging || !this.canShow()) return
     this.ensureRevealedImmediately(PET_CHAT_HEIGHT)
     this.markActivity()
@@ -188,6 +189,8 @@ export class PetManager {
       error,
       truncated,
       system,
+      sources: search?.sources,
+      searchedAt: search?.searchedAt,
       actions: [],
       tone: error ? 'warn' : 'info'
     })
@@ -797,7 +800,9 @@ export class PetManager {
       edge: _edgeSettings,
       ...pet
     } = this.petSettings()
-    const privacy = this.deps.getState().settings.privacy
+    const settings = this.deps.getState().settings
+    const privacy = settings.privacy
+    const search = settings.ai.webSearchProfiles?.[searchConnectionKey(settings.ai)]
     const loggedIn = this.deps.isLoggedIn()
     const image = loggedIn && pet.builtinId === 'custom' ? this.petImage(customImage) : undefined
     const enabled = this.visible && this.motionsActive()
@@ -826,7 +831,11 @@ export class PetManager {
       locked: this.locked,
       paused: this.locked || !this.visible,
       hideAmounts: privacy.hideAmounts,
-      hideAiChat: privacy.hideAiChat || (associatedPetCon(pet) === 'health' && privacy.hideHealth)
+      hideAiChat: privacy.hideAiChat || (associatedPetCon(pet) === 'health' && privacy.hideHealth),
+      webSearch: loggedIn && !this.locked && search?.verifiedAt
+        ? { verifiedAt: search.verifiedAt, defaultOn: search.defaultOn, endpoint: search.endpoint } : undefined,
+      aiPending: loggedIn && !this.locked
+        ? this.deps.getState().aiAutomation?.proposals.filter((item) => item.status === 'pending').length : undefined
     }
   }
 
