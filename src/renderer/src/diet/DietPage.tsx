@@ -30,6 +30,7 @@ import {
   TextInput
 } from '../components/ui'
 import { AiChat } from '../economy/AiChat'
+import { AiRecordLock } from '../components/AiActionPanel'
 import { DietReportModal } from './DietReportModal'
 
 const TAGS = [
@@ -472,6 +473,7 @@ export function DietPage(): React.ReactElement {
                       ) : null}
                       <div className="food-method">{item.method}</div>
                       <div className="food-card-actions">
+                        <AiRecordLock recordKey={'recipe:' + item.id} />
                         <Button
                           size="sm"
                           variant="secondary"
@@ -543,6 +545,7 @@ export function DietPage(): React.ReactElement {
                         {item.notes || t("还没有添加备注")}
                       </p>
                       <div className="food-card-actions">
+                        <AiRecordLock recordKey={'beacon:' + item.id} />
                         <Button
                           size="sm"
                           variant="secondary"

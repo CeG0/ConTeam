@@ -27,7 +27,8 @@ const api: ConTeamApi = {
   },
   state: {
     get: () => ipcRenderer.invoke('state:get'),
-    updateSettings: (update) => ipcRenderer.invoke('settings:update', update)
+    updateSettings: (update) => ipcRenderer.invoke('settings:update', update),
+    setPrivacyScope: (setting, scopeId, hidden) => ipcRenderer.invoke('privacy:set-scope', setting, scopeId, hidden)
   },
   assets: {
     upsert: (input) => ipcRenderer.invoke('assets:upsert', input),
@@ -107,7 +108,14 @@ const api: ConTeamApi = {
     listModels: () => ipcRenderer.invoke('ai:list-models'),
     diagnostics: () => ipcRenderer.invoke('ai:diagnostics'),
     preview: (con) => ipcRenderer.invoke('ai:preview-context', con),
-    send: (text, con) => ipcRenderer.invoke('ai:send', text, con),
+    send: (text, con, options) => ipcRenderer.invoke('ai:send', text, con, options),
+    saveWebSearch: (input) => ipcRenderer.invoke('ai:save-web-search', input),
+    testWebSearch: () => ipcRenderer.invoke('ai:test-web-search'),
+    chooseAttachment: () => ipcRenderer.invoke('ai:choose-attachment'),
+    removeAttachment: (token) => ipcRenderer.invoke('ai:remove-attachment', token),
+    openSource: (url) => ipcRenderer.invoke('ai:open-source', url),
+    resolveAction: (id, approve) => ipcRenderer.invoke('ai:resolve-action', id, approve),
+    setRecordLock: (key, locked) => ipcRenderer.invoke('ai:set-record-lock', key, locked),
     clearMemory: (con) => ipcRenderer.invoke('ai:clear-memory', con),
     summarizeMemory: (con) => ipcRenderer.invoke('ai:summarize-memory', con),
     abort: (requestId) => ipcRenderer.invoke('ai:abort', requestId)
@@ -115,7 +123,7 @@ const api: ConTeamApi = {
   pet: {
     runtime: () => ipcRenderer.invoke('pet:runtime'),
     context: () => ipcRenderer.invoke('pet:context'),
-    chatSend: (text) => ipcRenderer.invoke('pet:chat-send', text),
+    chatSend: (text, options) => ipcRenderer.invoke('pet:chat-send', text, options),
     chatCancel: () => ipcRenderer.invoke('pet:chat-cancel'),
     chatClear: () => ipcRenderer.invoke('pet:chat-clear'),
     chatPreview: () => ipcRenderer.invoke('pet:chat-preview'),

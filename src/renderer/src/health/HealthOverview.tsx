@@ -10,6 +10,7 @@ import { formatDateTime } from '../lib/format'
 import { useApp } from '../lib/store'
 import { Button, Card, EmptyState, Field, Modal, SelectInput, TextInput } from '../components/ui'
 import { PrivacyEye, PrivacyScope, PrivateRegion, PrivateValue } from '../components/Privacy'
+import { AiRecordLock } from '../components/AiActionPanel'
 import { EChart } from '../components/EChart'
 import { formatHealthNumber, HEALTH_LABELS, HEALTH_UNITS, SEX_LABELS } from './healthLabels'
 
@@ -157,7 +158,10 @@ export function HealthOverview({ state }: { state: PublicState }): React.ReactEl
   }
   return (
     <div className="health-stack">
-      <Card title={t('个人参数')} actions={<Button size="sm" variant="secondary" onClick={() => setEditing('profile')}>{t('编辑个人参数')}</Button>}>
+      <Card title={t('个人参数')} actions={<>
+        <AiRecordLock recordKey="health-profile:default" />
+        <Button size="sm" variant="secondary" onClick={() => setEditing('profile')}>{t('编辑个人参数')}</Button>
+      </>}>
         <div className="health-profile">
           {profileRows.map(([key, label, value, unit]) => (
             <PrivacyScope key={key} scopeId={`health:profile:${key}`} setting="hideHealth">
@@ -171,6 +175,7 @@ export function HealthOverview({ state }: { state: PublicState }): React.ReactEl
       </Card>
       <Card title={t('健康总览')} subtitle={day?.device ? t('最近同步 {0}', { '0': formatDateTime(day.device.syncedAt) }) : undefined}
         actions={<>
+          {day ? <AiRecordLock recordKey={'health-day:' + date} /> : null}
           <Button size="sm" variant="secondary" onClick={() => setEditing('readings')}>{t('编辑健康指标')}</Button>
           {state.settings.wearable.enabled
             ? <Button size="sm" loading={syncing} onClick={() => void sync()}>{t('同步设备数据')}</Button>

@@ -126,7 +126,8 @@ export class ReportService {
     }
   }
 
-  async save(token: string): Promise<ReportSaveResult> {
+  async save(token: string, verify?: () => void): Promise<ReportSaveResult> {
+    verify?.()
     this.prune()
     const entry = this.cache.get(token)
     if (!entry || entry.language !== this.store.get().settings.language) return { ok: false, error: t("预览已过期，请重新生成报表") }
@@ -173,6 +174,7 @@ export class ReportService {
         margins: { top: 0.5, bottom: 0.55, left: 0.4, right: 0.4 }
       })
       const targetTmp = `${result.filePath}.tmp`
+      verify?.()
       await writeFile(targetTmp, pdf)
       await rename(targetTmp, result.filePath)
       return { ok: true, path: result.filePath }
