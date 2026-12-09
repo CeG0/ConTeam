@@ -1,4 +1,5 @@
 import { PrivacyScope, PrivacyEye, PrivateValue, PrivateRegion } from '../components/Privacy'
+import { AiRecordLock } from '../components/AiActionPanel'
 import { categoryLabel, savingsTypeLabel } from '@shared/categories'
 import { t } from '@shared/i18n'
 import React, { useState } from 'react'
@@ -326,6 +327,7 @@ function TransactionHistory(): React.ReactElement {
                   </div>
                   <span className={`tx-amount ${transaction.type}`}>
                     <PrivacyEye label={categoryLabel(transaction.category)} />
+                    <AiRecordLock recordKey={'transaction:' + transaction.id} />
                     {
                       <PrivateValue>
                         {({ money: fmMoney, percent: fmPercent }) =>

@@ -1,4 +1,5 @@
 import { PrivacyScope, PrivacyEye, PrivateValue } from '../components/Privacy'
+import { AiRecordLock } from '../components/AiActionPanel'
 import { categoryLabel, savingsTypeLabel } from '@shared/categories'
 import { t } from '@shared/i18n'
 import React from 'react'
@@ -164,6 +165,7 @@ export function AssetTable(): React.ReactElement {
                         <td className="align-right">
                           <div className="asset-amount">
                             <PrivacyEye label={asset.name} />
+                            <AiRecordLock recordKey={'asset:' + asset.id} />
                             {
                               <PrivateValue>
                                 {({ money: fmMoney, percent: fmPercent }) =>

@@ -10,6 +10,7 @@ import { buildPlanSummary, localDateKey } from '../shared/plans'
 import { cnyToDisplay, displayCode, rateToCNY, round2 } from '../shared/money'
 import { buildPortfolioHistory } from '../shared/portfolioHistory'
 import { decryptSecret, maskSecret } from './security'
+import { publicSearch } from './aiWebSearch'
 
 export function revaluateAssets(state: AppState): void {
   for (const asset of state.assets) {
@@ -144,7 +145,7 @@ function buildCategoryDelta(
 }
 
 export function publicSettings(state: AppState): PublicSettings {
-  const { apiKeyEnc, ...aiRest } = state.settings.ai
+  const { apiKeyEnc, webSearchProfiles: _searchProfiles, ...aiRest } = state.settings.ai
   const { tokenEnc, oura, ...wearable } = state.settings.wearable
   const plain = decryptSecret(apiKeyEnc)
   return {
@@ -160,7 +161,8 @@ export function publicSettings(state: AppState): PublicSettings {
     ai: {
       ...aiRest,
       hasKey: Boolean(apiKeyEnc),
-      apiKeyMask: maskSecret(plain)
+      apiKeyMask: maskSecret(plain),
+      webSearch: publicSearch(state.settings.ai)
     }
   }
 }
@@ -182,6 +184,8 @@ export function buildPublicState(state: AppState, username: string, now = new Da
     diet: state.diet,
     health: state.health,
     notifications: state.notifications,
+    aiActions: state.aiAutomation?.proposals.map(({ fingerprint: _version, contextKey: _permissions, ...proposal }) => proposal),
+    aiLocks: state.aiAutomation?.locks,
     derived: buildDerived(state, now, history)
   }
 }

@@ -7,6 +7,8 @@ import { MemorySettings } from './MemorySettings'
 import { PetMotionSettings } from './PetMotionSettings'
 import { PetEdgeSettings } from './PetEdgeSettings'
 import { WearableSettings } from './WearableSettings'
+import { WebSearchSettings } from './WebSearchSettings'
+import { DirectPlanActionsSetting } from '../components/AiActionPanel'
 import { LANGUAGES, type AppLanguage } from '@shared/i18n'
 import React, { useEffect, useState, useRef } from 'react'
 import {
@@ -691,6 +693,8 @@ function AiTab(): React.ReactElement {
           )}
         </div>
       </div>
+      <WebSearchSettings />
+      <DirectPlanActionsSetting />
       <div className="privacy-note">
         <ShieldCheck size={16} />
         <p>

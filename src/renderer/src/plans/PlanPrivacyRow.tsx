@@ -1,6 +1,7 @@
 import React from 'react'
 import { t } from '@shared/i18n'
 import { PrivacyEye, PrivacyScope, usePrivacyVisibility } from '../components/Privacy'
+import { AiRecordLock } from '../components/AiActionPanel'
 
 export function PlanRowTitle({ title }: { title: string }): React.ReactElement {
   const { hidden } = usePrivacyVisibility()
@@ -23,6 +24,7 @@ export function PlanPrivacyRow({
       <li className={className}>
         {children}
         <PrivacyEye label={t('计划标题')} />
+        <AiRecordLock recordKey={'plan:' + planId} />
       </li>
     </PrivacyScope>
   )

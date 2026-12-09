@@ -105,8 +105,8 @@ function setup() {
   } as unknown as IpcDeps)
   const invoke = (channel: string, ...args: unknown[]): Promise<any> =>
     Promise.resolve(harness.handlers.get(channel)!(event, ...args))
-  const send = async (text: string, con = 'diet') => {
-    const result = await invoke('ai:send', text, con)
+  const send = async (text: string, con = 'diet', options?: import('../src/shared/aiContracts').ChatOptions) => {
+    const result = await invoke('ai:send', text, con, options)
     if (result.error) throw new Error(result.error)
     await vi.waitFor(() =>
       expect(
@@ -165,7 +165,7 @@ describe('real IPC and service integration with a simulated AI transport', () =>
   it('executes structured plan replies through the existing plan record workflow', async () => {
     const { invoke, store, send } = setup()
     const date = localDateKey()
-    await invoke('settings:update', { ai: { apiKey: 'test', consent: true } })
+    await invoke('settings:update', { ai: { apiKey: 'test', consent: true, directPlanActions: true } })
     await invoke('plans:upsert', { title: '评审方案', kind: 'daily', startDate: date, frequency: { type: 'once' } })
     const plan = store.get().plans[0]
     const request = async (user: string, reply: string) => {
@@ -182,6 +182,159 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     expect(completionSummary(store.get().checkins[0])).toContain('已准备材料')
     expect(store.get().chat.at(-1)?.content).toContain('计划操作已执行')
     expect((await invoke('ai:preview-context', 'plans')).systemPrompt).toContain('（计划：完整名称；操作：【推进】')
+  })
+  it('keeps proposed plans out of the schedule until one approval and blocks AI writes after locking', async () => {
+    const { invoke, store, send } = setup()
+    const date = localDateKey()
+    await invoke('settings:update', { ai: { apiKey: 'test', consent: true } })
+    const action = 'CONTEAM_ACTION ' + JSON.stringify({
+      action: 'plan.save', args: { title: '准备材料', kind: 'daily', startDate: date, frequency: { type: 'once' } }
+    })
+    vi.mocked(net.fetch).mockResolvedValueOnce(response(action + '\n' + action))
+    await send('新增准备材料计划', 'plans')
+    expect(store.get().plans).toEqual([])
+    expect(store.get().aiAutomation?.proposals).toHaveLength(1)
+    const first = store.get().aiAutomation!.proposals[0]
+    await invoke('ai:resolve-action', first.id, true)
+    expect(store.get().plans).toHaveLength(1)
+    expect(store.get().aiAutomation?.proposals[0].status).toBe('done')
+    await expect(invoke('ai:resolve-action', first.id, true)).rejects.toThrow('操作提议已处理或失效')
+    const plan = store.get().plans[0]
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('（计划：准备材料；操作：【完成】）'))
+    await send('完成准备材料', 'plans')
+    expect(store.get().checkins).toEqual([])
+    const second = store.get().aiAutomation!.proposals.at(-1)!
+    expect(second.status).toBe('pending')
+    await invoke('ai:set-record-lock', 'plan:' + plan.id, true)
+    await expect(invoke('ai:resolve-action', second.id, true)).rejects.toThrow('操作提议已处理或失效')
+    await invoke('ai:save-config', { directPlanActions: true })
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('（计划：准备材料；操作：【完成】）'))
+    await send('完成准备材料', 'plans')
+    expect(store.get().chat.at(-1)?.content).toContain('目标记录已锁定 AI 写入')
+    expect(store.get().checkins).toEqual([])
+    await invoke('plans:toggle-checkin', plan.id, date, true)
+    expect(store.get().checkins[0].status).toBe('done')
+  })
+
+  it('uses the chosen verified search for this turn and keeps credentials out of public state and backups', async () => {
+    const { invoke, store, send } = setup()
+    const endpoint = 'https://search.example.test/api'
+    const found = () => Response.json({ results: [{ title: 'Exchange announcement', url: 'https://example.test/news', snippet: 'Public notice' }] })
+    await invoke('ai:save-config', { apiKey: 'chat-key', consent: true })
+    await invoke('ai:save-web-search', {
+      protocol: 'json-search', endpoint, defaultOn: true, useChatKey: false, apiKey: 'search-key'
+    })
+    await expect(invoke('ai:send', '请联网分析', 'economy', { webSearch: true })).rejects.toThrow('请先在设置中配置并测试联网搜索')
+    vi.mocked(net.fetch).mockResolvedValueOnce(found())
+    const publicState = await invoke('ai:test-web-search')
+    expect(publicState.settings.ai.webSearch).toMatchObject({ verifiedAt: expect.any(String), defaultOn: true, hasKey: true })
+    expect(publicState.settings.ai.webSearchProfiles).toBeUndefined()
+    expect(publicState.settings.ai.webSearch.keyEnc).toBeUndefined()
+    const backupProfiles = Object.values(sanitizeStateForBackup(store.get()).settings.ai.webSearchProfiles || {})
+    expect(backupProfiles[0]).toMatchObject({ defaultOn: false })
+    expect(backupProfiles[0].keyEnc).toBeUndefined()
+    expect(backupProfiles[0].verifiedAt).toBeUndefined()
+
+    vi.mocked(net.fetch).mockResolvedValueOnce(found())
+    await send('查这家公司的公告', 'economy', { webSearch: true })
+    expect(store.get().chat.at(-1)?.sources?.[0].url).toBe('https://example.test/news')
+    const searchRequest = vi.mocked(net.fetch).mock.calls.filter(([url]) => url === endpoint).at(-1)![1]
+    expect(JSON.parse(searchRequest!.body as string)).toEqual({ query: '查这家公司的公告' })
+    expect(searchRequest!.headers).toMatchObject({ Authorization: 'Bearer search-key' })
+    const before = vi.mocked(net.fetch).mock.calls.filter(([url]) => url === endpoint).length
+    await send('只做普通对话', 'economy', { webSearch: false })
+    await invoke('pet:chat-send', '只问候', { webSearch: false })
+    expect(vi.mocked(net.fetch).mock.calls.filter(([url]) => url === endpoint)).toHaveLength(before)
+    vi.mocked(net.fetch).mockResolvedValueOnce(found())
+    expect((await invoke('pet:chat-send', '问候并联网', { webSearch: true })).ok).toBe(true)
+    expect(store.get().petChat.at(-1)?.sources?.[0].url).toBe('https://example.test/news')
+  })
+
+  it('requests GLM and Responses native search with the provider-specific controls', async () => {
+    const { invoke, send, store } = setup()
+    const glmBase = 'https://open.bigmodel.cn/api/paas/v4'
+    const glmEndpoint = glmBase + '/chat/completions'
+    const openAiBase = 'https://api.openai.com/v1'
+    const openAiEndpoint = openAiBase + '/responses'
+    const source = { title: 'Public filing', url: 'https://example.test/filing' }
+    const glm = () => Response.json({ web_search: [{ title: source.title, link: source.url }] })
+    const responses = () => Response.json({ output: [
+      { type: 'web_search_call', status: 'completed', action: { type: 'search', sources: [source] } },
+      { type: 'message', content: [{ type: 'output_text', text: 'Public filing', annotations: [source] }] }
+    ] })
+
+    await invoke('ai:save-config', { baseUrl: glmBase, model: 'glm-test', apiKey: 'test', consent: true })
+    await invoke('ai:save-web-search', { protocol: 'glm', endpoint: glmEndpoint, defaultOn: true, useChatKey: true })
+    vi.mocked(net.fetch).mockResolvedValueOnce(glm())
+    await invoke('ai:test-web-search')
+    vi.mocked(net.fetch).mockClear()
+    vi.mocked(net.fetch).mockResolvedValueOnce(glm())
+    await send('你好', 'economy')
+    expect(JSON.parse(vi.mocked(net.fetch).mock.calls[0][1]!.body as string)).toMatchObject({
+      tools: [{ type: 'web_search', web_search: { enable: true, search_query: '你好' } }]
+    })
+
+    await invoke('ai:save-config', { baseUrl: openAiBase, model: 'gpt-test' })
+    await invoke('ai:save-web-search', { protocol: 'responses', endpoint: openAiEndpoint, defaultOn: true, useChatKey: true })
+    vi.mocked(net.fetch).mockResolvedValueOnce(responses())
+    await invoke('ai:test-web-search')
+    vi.mocked(net.fetch).mockClear()
+    vi.mocked(net.fetch).mockResolvedValueOnce(responses())
+    await send('仍然查公告', 'economy')
+    expect(vi.mocked(net.fetch).mock.calls[0][0]).toBe(openAiEndpoint)
+    expect(JSON.parse(vi.mocked(net.fetch).mock.calls[0][1]!.body as string)).toMatchObject({
+      input: '仍然查公告', tools: [{ type: 'web_search' }], tool_choice: 'required'
+    })
+    expect(store.get().chat.at(-1)?.sources).toMatchObject([source])
+    const prior = await invoke('ai:save-config', { baseUrl: glmBase, model: 'glm-test' })
+    expect(prior.settings.ai.webSearch).toMatchObject({ protocol: 'glm', defaultOn: true, verifiedAt: expect.any(String) })
+  })
+
+  it('routes approved changes across finance, diet and health through their normal business handlers', async () => {
+    const { invoke, send, store } = setup()
+    const date = localDateKey()
+    await invoke('settings:update', { displayCurrency: 'CNY', ai: { apiKey: 'test', consent: true, dataScope: { health: true } } })
+    await invoke('assets:upsert', {
+      name: '工资卡', type: 'savings', amount: 100, meta: { kind: 'savings', bank: '测试银行', savingsType: '活期' }
+    })
+    const account = store.get().assets[0]
+    const propose = async (con: string, action: string, args: Record<string, unknown>) => {
+      vi.mocked(net.fetch).mockResolvedValueOnce(response('CONTEAM_ACTION ' + JSON.stringify({ action, args })))
+      await send(action, con)
+      return store.get().aiAutomation!.proposals.at(-1)!
+    }
+    const transaction = await propose('economy', 'transaction.add', { date, type: 'expense', category: '餐饮', amount: 30, accountId: account.id })
+    expect(store.get().assets[0].amountCNY).toBe(100)
+    await invoke('ai:resolve-action', transaction.id, true)
+    expect(store.get().assets[0].amountCNY).toBe(70)
+    const recipe = await propose('diet', 'diet.recipe', { name: '清蒸鱼', method: '清蒸' })
+    await invoke('ai:resolve-action', recipe.id, true)
+    expect(store.get().diet.recipes[0]).toMatchObject({ name: '清蒸鱼', method: '清蒸' })
+    const metric = await propose('health', 'health.readings', { date, manual: { steps: 4000 } })
+    await invoke('ai:resolve-action', metric.id, true)
+    expect(store.get().health.days[0]).toMatchObject({ date, manual: { steps: 4000 } })
+  })
+
+  it('sends an explicitly selected attachment once and persists only its name separately from the chat text', async () => {
+    const { invoke, store, send } = setup()
+    await invoke('ai:save-config', { apiKey: 'test', consent: true })
+    const dir = await mkdtemp(join(tmpdir(), 'conteam-chat-attachment-'))
+    try {
+      const file = join(dir, 'notes.txt')
+      await writeFile(file, 'Attachment-only note')
+      vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [file] })
+      const selected = await invoke('ai:choose-attachment')
+      await send('整理附件', 'plans', { attachment: selected.token })
+      let request = JSON.parse(vi.mocked(net.fetch).mock.lastCall![1]!.body as string)
+      expect(request.messages.at(-1).content).toContain('Attachment-only note')
+      expect(store.get().chat.at(-2)).toMatchObject({ content: '整理附件', attachmentName: 'notes.txt' })
+      await expect(invoke('ai:send', '再读附件', 'plans', { attachment: selected.token })).rejects.toThrow('对话附件已失效')
+      await send('继续普通聊天', 'plans')
+      request = JSON.parse(vi.mocked(net.fetch).mock.lastCall![1]!.body as string)
+      expect(JSON.stringify(request.messages)).not.toContain('Attachment-only note')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
   it('keeps quoted and ambiguous plan commands inert and respects Con data permissions', async () => {
     const { invoke, store, send } = setup()

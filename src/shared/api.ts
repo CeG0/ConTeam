@@ -121,6 +121,7 @@ export interface ConTeamApi {
   state: {
     get(): Promise<PublicState | null>
     updateSettings(update: SettingsUpdate): Promise<PublicState>
+    setPrivacyScope(setting: import('./types').PrivacySetting, scopeId: string, hidden: boolean): Promise<PublicState>
   }
   assets: {
     upsert(input: AssetUpsertInput): Promise<PublicState>
@@ -203,7 +204,14 @@ export interface ConTeamApi {
     listModels(): Promise<AiModelsResult>
     diagnostics(): Promise<AiDiagnostic[]>
     preview(con?: ConKind): Promise<AiPreviewResult>
-    send(text: string, con?: ConKind): Promise<AiChatStartResult>
+    send(text: string, con?: ConKind, options?: import('./aiContracts').ChatOptions): Promise<AiChatStartResult>
+    saveWebSearch(input: import('./aiContracts').WebSearchUpdate): Promise<PublicState>
+    testWebSearch(): Promise<PublicState>
+    chooseAttachment(): Promise<import('./aiContracts').ChatAttachment | undefined>
+    removeAttachment(token: string): Promise<void>
+    openSource(url: string): Promise<void>
+    resolveAction(id: string, approve: boolean): Promise<PublicState>
+    setRecordLock(key: string, locked: boolean): Promise<PublicState>
     clearMemory(con: ConKind): Promise<PublicState>
     summarizeMemory(con: ConKind): Promise<AnalysisResult>
     abort(requestId: string): Promise<void>
@@ -211,7 +219,7 @@ export interface ConTeamApi {
   pet: {
     runtime(): Promise<PetRuntime>
     context(): Promise<PetRuntime>
-    chatSend(text: string): Promise<BasicResult>
+    chatSend(text: string, options?: import('./aiContracts').ChatOptions): Promise<BasicResult>
     chatCancel(): Promise<void>
     chatClear(): Promise<void>
     chatPreview(): Promise<AiPreviewResult>

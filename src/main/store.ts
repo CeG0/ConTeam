@@ -1,6 +1,7 @@
 import { normalizePetChat, PET_NAME_LIMIT, PET_PROMPT_LIMIT } from '../shared/petChat'
 import { t } from "../shared/i18n"
 import { copyFile, rename } from 'node:fs/promises'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type {
@@ -24,6 +25,8 @@ import { normalizeLanguage, setLanguage } from '../shared/i18n'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { normalizePetMotions } from '../shared/petMotions'
 import { normalizePetEdge } from '../shared/petEdge'
+import { normalizeSearchProfiles } from './aiWebSearch'
+import { normalizeAutomation } from './aiActions'
 
 function mergeSettings(
   base: Settings,
@@ -93,6 +96,15 @@ function mergeSettings(
   merged.privacy.hideAiChat = raw.privacy?.hideAiChat ?? legacyHideAmounts
   merged.privacy.hideAiAnalysis = raw.privacy?.hideAiAnalysis ?? legacyHideAmounts
   for (const key of PRIVACY_SETTINGS) merged.privacy[key] = Boolean(merged.privacy[key])
+  merged.privacyHidden = {}
+  for (const key of PRIVACY_SETTINGS) {
+    const scopes = raw.privacyHidden?.[key]
+    if (Array.isArray(scopes)) {
+      merged.privacyHidden[key] = [...new Set(scopes.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 240))]
+    }
+  }
+  merged.ai.directPlanActions = merged.ai.directPlanActions === true
+  merged.ai.webSearchProfiles = normalizeSearchProfiles(raw.ai?.webSearchProfiles)
   for (const key of [
     'notes',
     'transactions',
@@ -199,6 +211,7 @@ function normalizeState(raw: Partial<PersistedData> | null): AppState {
     petChat: normalizePetChat(raw.petChat),
     chatArchives: normalizeChatArchives(raw.chatArchives),
     aiMemories: normalizeMemories(raw.aiMemories),
+    aiAutomation: normalizeAutomation(raw.aiAutomation),
     diet: normalizeDiet(raw.diet),
     health: normalizeHealth(raw.health),
     notifications: Array.isArray(raw.notifications)
@@ -211,6 +224,11 @@ function normalizeState(raw: Partial<PersistedData> | null): AppState {
 }
 
 export class StoreService {
+  private readonly mutationGuard = new AsyncLocalStorage<(draft: AppState) => () => void>()
+
+  withMutationGuard<T>(guard: (draft: AppState) => () => void, operation: () => Promise<T>): Promise<T> {
+    return this.mutationGuard.run(guard, operation)
+  }
   private state: AppState = defaultState()
   private loaded = false
   private writeChain: Promise<void> = Promise.resolve()
@@ -281,11 +299,14 @@ export class StoreService {
   }
 
   mutate<T>(mutator: (draft: AppState) => T): Promise<T> {
+    const guard = this.mutationGuard.getStore()
     const task = this.mutationChain
       .catch(() => undefined)
       .then(async () => {
         const draft = structuredClone(this.state)
+        const finish = guard?.(draft)
         const result = mutator(draft)
+        finish?.()
         await this.persist(draft)
         return result
       })

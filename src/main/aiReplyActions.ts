@@ -1,7 +1,8 @@
 import { t } from '../shared/i18n'
-import { checkinKey, isValidDateStr, itemsForDate, localDateKey, occursOn, recordStatus } from '../shared/plans'
+import { addDays, checkinKey, isValidDateStr, itemsForDate, localDateKey, occursOn, recordStatus } from '../shared/plans'
 import type { AppState, ConKind, Plan, Settings } from '../shared/types'
 import { applyOccurrenceStatus, savePlanRecord } from './planOperations'
+import { checkLockedRecords, proposeAction } from './aiActions'
 
 const OPERATIONS = ['推进', '完成', '延期', '跳过', '取消本次', '撤销完成', '恢复待办'] as const
 type PlanOperation = (typeof OPERATIONS)[number]
@@ -22,6 +23,7 @@ export interface MotionCues {
 export interface ReplyActions {
   plans: boolean
   motions?: MotionCues
+  automation?: { before: AppState; con: ConKind; request: string; direct: boolean }
 }
 
 export function canControlPlans(settings: Settings, con: ConKind): boolean {
@@ -74,8 +76,10 @@ function findPlan(draft: AppState, title: string): Plan {
   return matching[0]
 }
 
-function applyPlanCommand(draft: AppState, command: PlanCommand, referenceDate: string, seen: Set<string>): string {
-  const plan = findPlan(draft, command.title)
+function applyPlanCommand(draft: AppState, command: PlanCommand, referenceDate: string, seen: Set<string>, id?: string): string {
+  const plan = id ? draft.plans.find((item) => item.id === id && !item.archived) : findPlan(draft, command.title)
+  if (!plan) throw new Error(t('计划不存在'))
+  checkLockedRecords(draft, ['plan:' + plan.id])
   let date = command.date
   if (!date) {
     const candidates = itemsForDate([plan], draft.checkins, referenceDate)
@@ -127,6 +131,14 @@ function applyPlanCommand(draft: AppState, command: PlanCommand, referenceDate: 
   return t('计划操作已执行：{0} · {1}（{2}）', { '0': plan.title, '1': t(operation), '2': date })
 }
 
+export function applyApprovedPlanCommand(draft: AppState, payload: unknown): string {
+  if (!payload || typeof payload !== 'object') throw new Error(t('AI 操作参数无效'))
+  const input = payload as PlanCommand & { id: string; referenceDate: string }
+  if (!OPERATIONS.includes(input.operation) || typeof input.id !== 'string' ||
+    !isValidDateStr(input.referenceDate)) throw new Error(t('AI 操作参数无效'))
+  return applyPlanCommand(draft, input, input.referenceDate, new Set(), input.id)
+}
+
 /** Process only a completed assistant reply. Bare control lines are not sent back as chat history. */
 export function applyReplyActions(
   draft: AppState,
@@ -137,8 +149,10 @@ export function applyReplyActions(
   const plain: string[] = []
   const outcomes: string[] = []
   const seen = new Set<string>()
+  const proposed = new Set<string>()
   let fence: string | undefined
   let motion: string | undefined
+  let attempted = 0
   for (const raw of reply.split(/\r?\n/)) {
     const line = raw.trim()
     const fenceMarker = /^(\x60{3,}|~{3,})/.exec(line)?.[0]
@@ -148,13 +162,55 @@ export function applyReplyActions(
       plain.push(raw)
       continue
     }
+    if (!fence && line.startsWith('CONTEAM_ACTION ')) {
+      try {
+        if (++attempted > 5) throw new Error(t('每轮最多提议 5 项操作'))
+        if (!controls.automation) throw new Error(t('当前对话没有此操作的授权'))
+        const value = JSON.parse(line.slice('CONTEAM_ACTION '.length)) as { action: string; args: unknown }
+        const key = JSON.stringify(value)
+        if (proposed.has(key)) continue
+        const proposal = proposeAction(draft, controls.automation.before, controls.automation.con, value.action, value.args)
+        proposed.add(key)
+        outcomes.push(t('已提交待确认操作：{0}', { '0': proposal.title }))
+      } catch (error) {
+        outcomes.push(t('AI 操作未执行：{0}', { '0': (error as Error).message }))
+      }
+      continue
+    }
     const command = !fence && parsePlanCommand(line)
     if (command) {
-      if (!controls.plans) {
+      if (!controls.plans || !controls.automation) {
         outcomes.push(t('未执行计划操作：当前对话无权使用计划数据'))
       } else {
         try {
-          outcomes.push(applyPlanCommand(draft, command, referenceDate, seen))
+          if (++attempted > 5) throw new Error(t('每轮最多提议 5 项操作'))
+          const { before, con, request, direct } = controls.automation
+          const plan = findPlan(before, command.title)
+          const key = JSON.stringify(command)
+          if (proposed.has(key)) continue
+          const proposal = proposeAction(draft, before, con, 'plan.occurrence', {
+            ...command, id: plan.id, referenceDate
+          }, true)
+          proposed.add(key)
+          const relativeDays = /后天|後天|day after tomorrow/i.test(request) ? 2 : /明天|tomorrow/i.test(request) ? 1 : 0
+          const explicitDate = !command.postponeTo || request.includes(command.postponeTo) ||
+            (relativeDays > 0 && command.postponeTo === addDays(referenceDate, relativeDays))
+          const explicit = request.includes(plan.title) &&
+            (request.includes(command.operation) || request.includes(t(command.operation))) &&
+            explicitDate
+          if (direct && draft.settings.ai.directPlanActions === true && explicit) {
+            try {
+              proposal.outcome = applyPlanCommand(draft, command, referenceDate, seen, plan.id)
+              proposal.status = 'done'
+              outcomes.push(proposal.outcome)
+            } catch (error) {
+              proposal.status = 'invalid'
+              proposal.outcome = (error as Error).message
+              throw error
+            }
+          } else {
+            outcomes.push(t('已提交待确认操作：{0}', { '0': plan.title + ' · ' + t(command.operation) }))
+          }
         } catch (error) {
           outcomes.push(t('未执行计划操作：{0} · {1}', { '0': command.title, '1': (error as Error).message }))
         }

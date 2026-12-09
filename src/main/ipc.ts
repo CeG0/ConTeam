@@ -1,5 +1,12 @@
 import { PetChatService } from './petChatService'
-import { applyReplyActions, canControlPlans, replyActionPrompt } from './aiReplyActions'
+import { applyApprovedPlanCommand, applyReplyActions, canControlPlans, replyActionPrompt } from './aiReplyActions'
+import {
+  actionsPrompt, AI_BUSINESS_CHANNELS, approvalVersion, approvedCall, checkUnchangedLocks,
+  getApproval, setAiRecordLock, snapshotLockedRecords, validateApproval
+} from './aiActions'
+import type { ChatOptions, WebSearchUpdate } from '../shared/aiContracts'
+import { addTurnMaterial, ChatAttachments } from './aiTurn'
+import { currentSearch, runWebSearch, saveSearchConfig, searchForTurn, setSearchProfile } from './aiWebSearch'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { APP_VERSION } from '../shared/version'
 import { associatedPetCon, petSettingText } from '../shared/petChat'
@@ -247,13 +254,17 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     reports,
     quitApp
   } = deps
+  const chatAttachments = new ChatAttachments()
   const petChat = new PetChatService({
     getState: () => store.get(),
     mutate: (update) => store.mutate(update),
     isUnlocked: () => Boolean(session.username) && !session.locked,
     context: () => buildPromptContext(store, session),
     ai,
-    display: (text, busy, error, truncated, system) => pet.showChat(text, busy, error, truncated, system),
+    display: (text, busy, error, truncated, system, search) => {
+      if (search) pet.showChat(text, busy, error, truncated, system, search)
+      else pet.showChat(text, busy, error, truncated, system)
+    },
     motionCues: () => pet.motionCues(),
     playMotion: (keyword) => pet.playKeywordMotion(keyword)
   })
@@ -383,6 +394,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   const lockSession = (): void => {
     if (!session.username || session.locked) return
     session.locked = true
+    chatAttachments.clear()
     stopHealthWork()
     petChat.cancel()
     for (const request of activeChats.values()) request.controller.abort()
@@ -393,10 +405,13 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     broadcastAuth()
   }
 
+  const approvedHandlers = new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown>()
+  const resolvingApprovals = new Set<string>()
   const handle = (
     channel: string,
     handler: (event: IpcMainInvokeEvent, ...args: any[]) => unknown
   ): void => {
+    if (AI_BUSINESS_CHANNELS.has(channel)) approvedHandlers.set(channel, handler)
     ipcMain.handle(channel, async (event, ...args) => {
       if (!isTrustedSender(event)) throw new Error(t("非法请求来源"))
       return handler(event, ...args)
@@ -584,6 +599,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         }
         if (update.ai.autoDaily !== undefined)
           settings.ai.autoDaily = Boolean(update.ai.autoDaily)
+        if (typeof update.ai.directPlanActions === 'boolean') settings.ai.directPlanActions = update.ai.directPlanActions
         if (update.ai.thinkingMode !== undefined) {
           if (!['auto', 'disabled'].includes(update.ai.thinkingMode)) {
             throw new Error(t("思考模式无效"))
@@ -813,6 +829,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   })
 
   handle('auth:logout', async () => {
+    chatAttachments.clear()
     stopHealthWork()
     petChat.cancel()
     for (const controller of memoryJobs.values()) controller.abort()
@@ -900,6 +917,22 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   handle('settings:update', (_event, update: SettingsUpdate) =>
     applySettingsUpdate(update)
   )
+
+  handle('privacy:set-scope', async (_event, setting: import('../shared/types').PrivacySetting, scopeId: string, hidden: boolean) => {
+    requireUnlocked(session)
+    if (!PRIVACY_SETTINGS.includes(setting) || typeof scopeId !== 'string' || !scopeId.trim() ||
+      scopeId.length > 240 || typeof hidden !== 'boolean') throw new Error(t('隐私设置无效'))
+    await store.mutate((draft) => {
+      requireUnlocked(session)
+      const settings = draft.settings
+      const scopes = new Set(settings.privacyHidden?.[setting])
+      if (hidden) scopes.add(scopeId)
+      else scopes.delete(scopeId)
+      settings.privacyHidden = { ...settings.privacyHidden, [setting]: [...scopes] }
+    })
+    broadcastState()
+    return currentPublicState(store, session)
+  })
 
   // ---------- assets ----------
   handle('assets:upsert', async (_event, input: AssetUpsertInput) => {
@@ -1517,13 +1550,152 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     return ai.getDiagnostics()
   })
 
+  approvedHandlers.set('ai:plan-occurrence', (_event, input: unknown) =>
+    store.mutate((draft) => applyApprovedPlanCommand(draft, input)))
+  approvedHandlers.set('ai:export-report', async (_event, options: ReportOptions, verify: () => void) => {
+    const preview = await reports.prepare(options)
+    if (!preview.ok || !preview.token) throw new Error(preview.error || t('无法生成报表'))
+    try {
+      return await reports.save(preview.token, verify)
+    } finally {
+      reports.discard(preview.token)
+    }
+  })
+
+  handle('ai:set-record-lock', async (_event, key: string, locked: boolean) => {
+    requireUnlocked(session)
+    if (typeof key !== 'string' || key.length > 200 || typeof locked !== 'boolean') throw new Error(t('AI 操作参数无效'))
+    await store.mutate((draft) => {
+      requireUnlocked(session)
+      setAiRecordLock(draft, key, locked)
+    })
+    broadcastState()
+    return currentPublicState(store, session)
+  })
+
+  handle('ai:resolve-action', async (event, id: string, approve: boolean) => {
+    requireUnlocked(session)
+    const username = requireAuth(session)
+    if (typeof id !== 'string' || id.length > 80 || typeof approve !== 'boolean') throw new Error(t('AI 操作参数无效'))
+    if (resolvingApprovals.has(id)) throw new Error(t('操作正在处理'))
+    resolvingApprovals.add(id)
+    try {
+      const action = getApproval(store.get(), id)
+      if (!approve) {
+        await store.mutate((draft) => {
+          requireUnlocked(session)
+          getApproval(draft, id).status = 'rejected'
+        })
+      } else {
+        let executed = false
+        let version = action.fingerprint
+        const verify = (state = store.get()): void => {
+          requireUnlocked(session)
+          if (session.username !== username) throw new Error(t('AI 操作授权已变更，请重新提议'))
+          validateApproval(state, getApproval(state, id, executed), version)
+        }
+        let outcome: string | undefined
+        let failure: string | undefined
+        try {
+          verify()
+          const call = approvedCall(store.get(), action)
+          const handler = approvedHandlers.get(call.channel)
+          if (!handler) throw new Error(t('AI 操作类型无效'))
+          const result = await store.withMutationGuard((draft) => {
+            verify(draft)
+            const locks = snapshotLockedRecords(draft)
+            return () => {
+              checkUnchangedLocks(draft, locks)
+              getApproval(draft, id, executed).status = 'done'
+              executed = true
+              version = approvalVersion(draft, action)
+            }
+          }, async () => handler(event, ...call.args, ...(call.channel === 'ai:export-report' ? [verify] : [])))
+          if (typeof result === 'string') outcome = result
+          else if (Array.isArray(result)) outcome = JSON.stringify(result.slice(0, 10), null, 2).slice(0, 4000)
+          else if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+            const reason = 'error' in result && typeof result.error === 'string' ? result.error : t('操作已取消或未完成')
+            throw new Error(reason)
+          } else if (result && typeof result === 'object') {
+            if ('message' in result && typeof result.message === 'string') outcome = result.message
+            else if ('path' in result && typeof result.path === 'string') outcome = result.path
+          }
+        } catch (error) {
+          failure = asErrorMessage(error, t('操作失败，请稍后重试'))
+        }
+        await store.mutate((draft) => {
+          const row = draft.aiAutomation?.proposals.find((item) => item.id === id)
+          if (!row || !['pending', 'done'].includes(row.status)) return
+          row.status = failure && row.status !== 'done' ? 'invalid' : 'done'
+          row.outcome = failure || outcome || t('操作已执行')
+        })
+      }
+      broadcastState()
+      requireUnlocked(session)
+      return currentPublicState(store, session)
+    } finally {
+      resolvingApprovals.delete(id)
+    }
+  })
+
+  handle('ai:save-web-search', async (_event, config: WebSearchUpdate) => {
+    requireUnlocked(session)
+    await store.mutate((draft) => {
+      requireUnlocked(session)
+      saveSearchConfig(draft.settings.ai, config)
+    })
+    broadcastState()
+    return currentPublicState(store, session)
+  })
+
+  handle('ai:test-web-search', async () => {
+    requireUnlocked(session)
+    const username = session.username
+    const settings = store.getSettings().ai
+    const profile = currentSearch(settings)
+    if (!profile) throw new Error(t('请先保存联网搜索设置'))
+    await runWebSearch(settings, profile, 'Find the latest public announcement from the Shanghai Stock Exchange and cite its source.')
+    await store.mutate((draft) => {
+      requireUnlocked(session)
+      const current = draft.settings.ai
+      if (session.username !== username || JSON.stringify(currentSearch(current)) !== JSON.stringify(profile) ||
+        current.apiKeyEnc !== settings.apiKeyEnc || current.model !== settings.model || current.baseUrl !== settings.baseUrl) {
+        throw new Error(t('搜索设置已变更，请重新测试'))
+      }
+      setSearchProfile(current, { ...profile, verifiedAt: new Date().toISOString() })
+    })
+    broadcastState()
+    return currentPublicState(store, session)
+  })
+
+  handle('ai:choose-attachment', async (event) => {
+    requireUnlocked(session)
+    const username = requireAuth(session)
+    return chatAttachments.choose(event.sender.id, username, () => {
+      requireUnlocked(session)
+      if (session.username !== username) throw new Error(t('对话附件已失效，请重新选择'))
+    })
+  })
+
+  handle('ai:remove-attachment', (event, token: string) => {
+    requireUnlocked(session)
+    chatAttachments.remove(event.sender.id, token)
+  })
+
+  handle('ai:open-source', async (_event, input: string) => {
+    requireUnlocked(session)
+    const url = new URL(input)
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error(t('搜索来源链接无效'))
+    await shell.openExternal(url.href)
+  })
+
   handle('ai:preview-context', (_event, conRaw?: ConKind) => {
     const con = validCon(conRaw)
     requireUnlocked(session)
     const ctx = buildPromptContext(store, session)
     const scope = store.get().settings.ai.dataScope
     const system = buildChatSystemMessage(ctx, con)
-    const controls = replyActionPrompt({ plans: canControlPlans(ctx.settings, con), motions: pet.motionCues() })
+    const controls = [replyActionPrompt({ plans: canControlPlans(ctx.settings, con), motions: pet.motionCues() }), actionsPrompt(store.get(), con)].filter(Boolean).join('\n\n')
     const messages = [
       { ...system, content: [system.content, controls].filter(Boolean).join('\n\n') },
       ...memoryMessages(store.get(), con)
@@ -1565,7 +1737,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     return { ...result, state: currentPublicState(store, session) }
   })
 
-  handle('ai:send', async (event, textRaw: string, conRaw?: ConKind) => {
+  handle('ai:send', async (event, textRaw: string, conRaw?: ConKind, options?: ChatOptions) => {
     const con = validCon(conRaw)
     if (activeChats.size)
       return { error: t("已有对话正在生成，请等待或停止后再试") }
@@ -1580,12 +1752,15 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     if (!state.settings.ai.consentAt) {
       return { error: t("请先在设置中确认 AI 发送的数据范围") }
     }
+    const searchProfile = searchForTurn(state.settings.ai, options?.webSearch)
+    const attachment = chatAttachments.get(event.sender.id, username, options?.attachment)
     const userMessage = {
       id: randomId('chat-'),
       role: 'user' as const,
       con,
       contextKey: chatContextKey(state, con),
       content: text,
+      attachmentName: attachment?.name,
       createdAt: new Date().toISOString()
     }
     const requestId = randomId('ai-')
@@ -1601,6 +1776,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       activeChats.delete(requestId)
       throw error
     }
+    if (attachment) chatAttachments.remove(event.sender.id, attachment.token)
     broadcastState()
 
     const ctx = buildPromptContext(store, session)
@@ -1609,7 +1785,8 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       .chat.filter(
         (item) =>
           (item.con || 'economy') === con &&
-          item.contextKey === chatContextKey(store.get(), con)
+          item.contextKey === chatContextKey(store.get(), con) &&
+          (!item.attachmentName || item.id === userMessage.id)
       )
     const scope = store.get().settings.ai.dataScope
     const historyItems = selectChatHistory(chat, scope.history)
@@ -1620,15 +1797,20 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     const system = buildChatSystemMessage(ctx, con)
     const controls = { plans: canControlPlans(ctx.settings, con), motions: pet.motionCues() }
     const messages = [
-      { ...system, content: [system.content, replyActionPrompt(controls)].filter(Boolean).join('\n\n') },
+      { ...system, content: [system.content, replyActionPrompt(controls), actionsPrompt(state, con)].filter(Boolean).join('\n\n') },
       ...memoryMessages(store.get(), con),
       ...history
     ]
     void (async () => {
       try {
+        const search = searchProfile
+          ? await runWebSearch(state.settings.ai, searchProfile, text, controller.signal)
+          : undefined
+        const stillActive = (): boolean => !controller.signal.aborted && session.username === username && !session.locked
+        if (!stillActive()) throw new Error(t('对话已停止'))
         const reply = await ai.stream(
-          store.getSettings(),
-          messages,
+          state.settings,
+          addTurnMaterial(messages, search, attachment),
           (delta) => {
             if (!event.sender.isDestroyed()) {
               event.sender.send('ai:chunk', { requestId, delta })
@@ -1649,7 +1831,6 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             }
           }
         )
-        const stillActive = (): boolean => !controller.signal.aborted && session.username === username && !session.locked
         if (!stillActive())
           throw new Error(t("对话已停止"))
         const incomplete = ai.wasLastStreamIncomplete()
@@ -1660,7 +1841,8 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             const motionCues = pet.motionCues()
             result = applyReplyActions(draft, reply, {
               plans: controls.plans && canControlPlans(draft.settings, con) && chatContextKey(draft, con) === userMessage.contextKey,
-              motions: JSON.stringify(controls.motions) === JSON.stringify(motionCues) ? motionCues : undefined
+              motions: JSON.stringify(controls.motions) === JSON.stringify(motionCues) ? motionCues : undefined,
+              automation: { before: state, con, request: text, direct: state.settings.ai.directPlanActions === true && !search && !attachment }
             }, ctx.date)
           }
           const replyMessage = {
@@ -1670,10 +1852,13 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             contextKey: userMessage.contextKey,
             content: result.content,
             createdAt: new Date().toISOString(),
+            attachmentName: attachment?.name,
+            sources: search?.sources,
+            searchedAt: search?.searchedAt,
             truncated: incomplete || undefined
           }
           draft.chat.push(replyMessage)
-          rememberExchange(draft, con, userMessage, replyMessage)
+          if (!attachment) rememberExchange(draft, con, userMessage, replyMessage)
           trimConChat(draft, con)
         })
         if (!stillActive()) throw new Error(t("对话已停止"))
@@ -1716,7 +1901,16 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   // ---------- pet ----------
   handle('pet:runtime', () => pet.runtime())
   handle('pet:chat-preview', () => { requireUnlocked(session); return petChat.preview() })
-  handle('pet:chat-send', async (_event, text: string) => { requireUnlocked(session); const result = await petChat.send(text); if (result.ok) broadcastState(); return result })
+  handle('pet:chat-send', async (event, text: string, options?: ChatOptions) => {
+    requireUnlocked(session)
+    const attachment = chatAttachments.get(event.sender.id, requireAuth(session), options?.attachment)
+    const result = await petChat.send(text, options?.webSearch, attachment)
+    if (result.ok) {
+      if (attachment) chatAttachments.remove(event.sender.id, attachment.token)
+      broadcastState()
+    }
+    return result
+  })
   handle('pet:chat-cancel', () => { requireUnlocked(session); petChat.cancel(true) })
   handle('pet:chat-clear', async () => { requireUnlocked(session); await petChat.clear(); broadcastState() })
   handle('pet:context', () => {
@@ -1942,6 +2136,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       reports.clear()
       petChat.cancel(); pet.clearBubble()
       const imported = data as unknown as Partial<AppState>
+      const importedAi = imported.settings?.ai
       const importedSettings: Settings = {
         ...current.settings,
         ...(imported.settings || {}),
@@ -1955,7 +2150,12 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         },
         ai: {
           ...current.settings.ai,
-          ...(imported.settings?.ai || {})
+          ...(importedAi || {}),
+          apiKeyEnc: currentKey,
+          directPlanActions: false,
+          webSearchProfiles: Object.fromEntries(Object.entries(importedAi?.webSearchProfiles || {}).map(([key, profile]) => [
+            key, { ...profile, keyEnc: undefined, verifiedAt: undefined, defaultOn: false }
+          ]))
         },
         pet: {
           ...current.settings.pet,
@@ -2003,6 +2203,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         petChat: imported.petChat || [],
         chatArchives: (imported.chatArchives || []) as AppState['chatArchives'],
         aiMemories: imported.aiMemories || emptyMemories(),
+        aiAutomation: imported.aiAutomation ? { locks: imported.aiAutomation.locks, proposals: [] } : undefined,
         diet: imported.diet || { recipes: [], beacons: [], revisions: [] },
         health: normalizeHealth(imported.health),
         notifications: (imported.notifications ||

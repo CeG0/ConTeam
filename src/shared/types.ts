@@ -106,6 +106,8 @@ export interface AiSettings {
   dataScope: AiDataScope
   consentAt?: string
   memory: AiMemorySettings
+  directPlanActions?: boolean
+  webSearchProfiles?: Record<string, import('./aiContracts').StoredWebSearch>
 }
 
 export interface PublicAiSettings {
@@ -120,6 +122,8 @@ export interface PublicAiSettings {
   dataScope: AiDataScope
   consentAt?: string
   memory: AiMemorySettings
+  directPlanActions?: boolean
+  webSearch?: import('./aiContracts').PublicWebSearch
 }
 
 export interface PetSettings {
@@ -204,6 +208,7 @@ export interface Settings {
   pet: PetSettings
   reminders: ReminderSettings
   privacy: PrivacySettings
+  privacyHidden?: Partial<Record<PrivacySetting, string[]>>
   wearable: WearableSettings
   theme: Theme
 }
@@ -372,6 +377,9 @@ export interface ChatMessage {
   con?: ConKind
   /** 发送该轮时的数据权限指纹，防止改权限后通过旧聊天再次发送数据 */
   contextKey?: string
+  attachmentName?: string
+  sources?: import('./aiContracts').ChatSource[]
+  searchedAt?: string
 }
 
 export interface ChatArchive {
@@ -440,6 +448,7 @@ export interface AppState {
   health: HealthState
   notifications: AppNotification[]
   reminderLog: ReminderLogEntry[]
+  aiAutomation?: import('./aiContracts').AiAutomationState
 }
 
 export interface PersistedData extends AppState {
@@ -547,6 +556,8 @@ export interface PublicState {
   health: HealthState
   notifications: AppNotification[]
   derived: DerivedSummary
+  aiActions?: import('./aiContracts').PublicAiAction[]
+  aiLocks?: string[]
 }
 
 export interface AuthStatus {
@@ -631,6 +642,8 @@ export interface PetBubble {
   actions: PetAction[]
   autoHideMs?: number
   tone?: 'info' | 'warn' | 'success'
+  sources?: import('./aiContracts').ChatSource[]
+  searchedAt?: string
 }
 
 export interface PetEdgeRuntime {
@@ -656,6 +669,8 @@ export interface PetRuntime {
   paused: boolean
   hideAmounts: boolean
   hideAiChat: boolean
+  webSearch?: Pick<import('./aiContracts').PublicWebSearch, 'verifiedAt' | 'defaultOn' | 'endpoint'>
+  aiPending?: number
 }
 
 export interface AiUsage {
@@ -776,6 +791,7 @@ export interface SettingsUpdate {
     clearKey?: boolean
     dataScope?: Partial<AiDataScope>
     consent?: boolean
+    directPlanActions?: boolean
     memory?: Partial<Omit<AiMemorySettings, 'dataAccess'>> & {
       dataAccess?: Partial<Record<ConKind, Partial<Record<ConKind, boolean>>>>
     }

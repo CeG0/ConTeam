@@ -5,6 +5,7 @@ import { t, setLanguage, localizeGeneratedText } from '@shared/i18n'
 import { petName, PET_MESSAGE_LIMIT } from '@shared/petChat'
 import { api, errorText } from '../lib/api'
 import { PetAvatar } from '../components/Mascot'
+import { AttachmentPreview, ChatSources, ChatToolButtons, useChatTools } from '../components/AiChatTools'
 
 const SIZE_PX: Record<string, number> = { sm: 140, md: 190, lg: 250 }
 const IDLE_MOTION_DELAY = 3000
@@ -21,7 +22,7 @@ export function PetApp(): React.ReactElement {
   const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const clickPlay = useRef(0)
   const contextRequest = useRef(0)
-  const [draft, setDraft] = useState(''),
+  const [draft, setDraftValue] = useState(''),
     [error, setError] = useState(''),
     [submitting, setSubmitting] = useState(false),
     [confirmClear, setConfirmClear] = useState(false)
@@ -31,6 +32,16 @@ export function PetApp(): React.ReactElement {
     sending = useRef(false),
     draftRef = useRef(''),
     composer = useRef<HTMLTextAreaElement>(null)
+  const draftVersion = useRef(0)
+  const setDraft = (value: string): void => {
+    draftVersion.current += 1
+    draftRef.current = value
+    setDraftValue(value)
+  }
+  const tools = useChatTools(runtime?.webSearch, setError)
+  useEffect(() => {
+    if (runtime?.locked || runtime?.loggedIn === false) tools.reset()
+  }, [runtime?.locked, runtime?.loggedIn])
   draftRef.current = draft
   const apply = (value: PetRuntime): void => {
     runtimeRef.current = value
@@ -181,16 +192,21 @@ export function PetApp(): React.ReactElement {
     setSubmitting(true)
     setError('')
     setConfirmClear(false)
+    const options = tools.take()
+    setDraft('')
+    const version = draftVersion.current
+    let accepted = false
     try {
-      const result = await api.pet.chatSend(text)
+      const result = await api.pet.chatSend(text, options)
       if (request.current !== token || runtimeRef.current?.locked || !runtimeRef.current?.loggedIn)
         return
-      if (result.ok && draftRef.current === original) setDraft('')
-      else if (result.error) setError(result.error)
+      accepted = result.ok
+      if (result.error) setError(result.error)
     } catch (e) {
       if (request.current === token) setError(errorText(e))
     } finally {
       if (request.current === token) {
+        if (!accepted && draftVersion.current === version) setDraft(original)
         sending.current = false
         setSubmitting(false)
       }
@@ -302,7 +318,10 @@ export function PetApp(): React.ReactElement {
                   }}
                 />
               </label>
+              <AttachmentPreview tools={tools} />
+              {!chatHidden ? <ChatSources sources={visible.sources} searchedAt={visible.searchedAt} onError={setError} /> : null}
               <div className="pet-chat-tools">
+                <ChatToolButtons tools={tools} />
                 {busy ? (
                   <button type="button" onClick={() => void cancel()}>
                     <Square size={12} />
@@ -333,6 +352,13 @@ export function PetApp(): React.ReactElement {
                   <Settings2 size={12} />
                 </button>
               </div>
+              {runtime.aiPending ? (
+                <button type="button" className="ai-tool-button" onClick={() => void api.pet.action({
+                  id: 'approve-ai', label: '', kind: 'open-settings', payload: 'ai'
+                }).catch((error) => setError(errorText(error)))}>
+                  {t('{0} 项待确认', { '0': runtime.aiPending })}
+                </button>
+              ) : null}
               {confirmClear ? (
                 <small>
                   {t('确认后删除本机桌宠记录，其他 Con 的对话保留。')}

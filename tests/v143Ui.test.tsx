@@ -7,7 +7,7 @@ const mock = vi.hoisted(() => ({
   api: {
     assets: { upsert: vi.fn() },
     finance: { addTransaction: vi.fn() },
-    state: { updateSettings: vi.fn() },
+    state: { updateSettings: vi.fn(), setPrivacyScope: vi.fn() },
     market: { search: vi.fn() },
     ai: { diagnostics: vi.fn() }
   }
@@ -55,6 +55,7 @@ function setup(hidden = false, language: AppLanguage = 'zh-CN'): PublicState {
   useApp.setState({ state: value, modal: null, toast: null, privacyOverrides: {} })
   mock.api.assets.upsert.mockResolvedValue(value)
   mock.api.market.search.mockResolvedValue([])
+  mock.api.state.setPrivacyScope.mockImplementation(async () => useApp.getState().state)
   return value
 }
 function assets(state: PublicState): void {

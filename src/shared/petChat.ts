@@ -46,6 +46,7 @@ export function normalizePetChat(raw: unknown): ChatMessage[] {
       content: item.content.slice(0, item.role === 'user' ? PET_MESSAGE_LIMIT : PET_REPLY_LIMIT),
       createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
       contextKey: typeof item.contextKey === 'string' ? item.contextKey : undefined,
-      truncated: item.truncated === true || undefined
+      truncated: item.truncated === true || undefined,
+      attachmentName: typeof item.attachmentName === 'string' ? item.attachmentName.slice(0, 160) : undefined
     }))
 }
