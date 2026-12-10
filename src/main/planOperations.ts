@@ -18,7 +18,7 @@ function updateHealthReminder(draft: AppState, plan: Plan, date: string, done: b
   addNotification(draft, {
     kind: 'health',
     title: t('健康记录提醒'),
-    body: followUp === 'exam' ? t('体检计划已完成，可以在健康 Con 导入体检数据。') : t('就医计划已完成，可以在健康 Con 添加就医记录。'),
+    body: followUp === 'exam' ? t('体检计划已完成，可以在健康 Con 导入体检数据。') : t('就医计划已完成，可以在健康 Con 补录身体异常和治疗经过。'),
     page: 'health',
     date,
     planId: plan.id,

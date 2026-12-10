@@ -112,9 +112,9 @@ describe('auto thinking budget', () => {
     }
   } as unknown as import('../src/shared/types').Settings
 
-  it('raises only chat budget for Zhipu auto thinking', () => {
+  it('raises chat and analysis budgets for Zhipu auto thinking', () => {
     expect(effectiveMaxTokens(zhipuAuto, 900, 'chat')).toBe(3000)
-    expect(effectiveMaxTokens(zhipuAuto, 1000, 'analysis')).toBe(1000)
+    expect(effectiveMaxTokens(zhipuAuto, 1000, 'analysis')).toBe(3000)
     expect(effectiveMaxTokens(zhipuAuto, 800, 'report')).toBe(800)
   })
 

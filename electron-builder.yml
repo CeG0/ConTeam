@@ -18,6 +18,8 @@ electronDownload:
 extraResources:
   - from: resources
     to: resources
+  - from: build/icon.ico
+    to: resources/icon.ico
   - from: LICENSE
     to: LICENSE
   - from: THIRD-PARTY-NOTICES.md
@@ -36,4 +38,4 @@ win:
 portable:
   artifactName: ConTeam-${buildVersion}-portable.exe
   requestExecutionLevel: user
-  unpackDirName: ConTeam
+  unpackDirName: true

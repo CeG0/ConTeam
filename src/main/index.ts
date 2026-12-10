@@ -18,7 +18,8 @@ import {
   getMainWindow,
   navigateMain,
   setQuitting,
-  showMain
+  showMain,
+  WINDOWS_APP_ID
 } from './windows'
 import type { AppState } from '../shared/types'
 
@@ -28,7 +29,7 @@ app.setPath('userData', userDataResolution.dir)
 if (userDataResolution.warning) {
   console.warn('[paths]', userDataResolution.warning)
 }
-app.setAppUserModelId('com.conteam.desktop')
+app.setAppUserModelId(WINDOWS_APP_ID)
 
 if (!app.isPackaged) {
   app.commandLine.appendSwitch('remote-debugging-port', '9222')

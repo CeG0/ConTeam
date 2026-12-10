@@ -1,16 +1,17 @@
 import { dialog, type IpcMainInvokeEvent } from 'electron'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { t } from '../shared/i18n'
 import { addDays, isDoneRecord, localDateKey } from '../shared/plans'
 import {
   HEALTH_NOTES_LIMIT, healthDate, healthProfile, isHealthValue, normalizedHealthRecord,
-  ouraRedirectUri, redactHealthText, wearableEndpoint
+  normalizeSymptomEntry, ouraRedirectUri, redactHealthText, symptomPeriod, treatmentMethodLabel, wearableEndpoint
 } from '../shared/health'
 import { examAnalysisMessages } from '../shared/healthPrompt'
 import { healthFollowUp, sameHealthPlan } from '../shared/healthPlans'
 import {
   HEALTH_METRICS, type HealthDayInput, type HealthProfile, type HealthRecord, type HealthRecordInput,
+  type HealthSymptomEntryInput, type HealthState, type HealthTreatmentEntry,
   type WearableUpdate
 } from '../shared/healthTypes'
 import type { PublicState } from '../shared/types'
@@ -35,6 +36,31 @@ interface HealthIpcDeps {
 const SYNC_INTERVAL_MS = 30 * 60_000
 const EXAM_FILE_BYTES = 128 * 1024
 const EXAM_EXTENSIONS = ['txt', 'csv', 'json']
+
+function symptomRecord(health: HealthState, id: string): HealthRecord {
+  const record = health.records.find((item) => item.kind === 'symptom' && item.id === id)
+  if (!record) throw new Error(t('身体异常记录已变更，请重新打开'))
+  return record
+}
+
+function symptomCsv(record: HealthRecord): string {
+  const period = symptomPeriod(record)
+  const summary = [record.title, period.start, period.end, period.days, record.resolvedOn ? t('已结束') : t('跟踪中')]
+  const labels = [t('身体异常'), t('开始日期'), t('统计截止日期'), t('周期天数'), t('跟踪状态'),
+    t('日期'), t('事件'), t('情况描述'), t('处理方式'), t('具体处理手段')]
+  const rows = [[...summary, record.date, t('异常开始'), record.notes, '', '']]
+  for (const event of record.timeline || []) {
+    rows.push(event.kind === 'treatment'
+      ? [...summary, event.date, event.title, event.description, treatmentMethodLabel(event.method), event.details]
+      : [...summary, event.date, t('状况更新'), event.description, '', ''])
+  }
+  const cell = (value: string | number): string => {
+    const text = String(value)
+    const guarded = /^[\t\r\n]|^\s*[=+\-@]/u.test(text) ? "'" + text : text
+    return '"' + guarded.replaceAll('"', '""') + '"'
+  }
+  return '\uFEFF' + [labels, ...rows].map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n'
+}
 
 export function registerHealthIpc(deps: HealthIpcDeps): () => void {
   const { handle, store, requireUnlocked, isUnlocked, publicState, broadcast } = deps
@@ -273,7 +299,9 @@ export function registerHealthIpc(deps: HealthIpcDeps): () => void {
   handle('health:save-record', async (_event, input: HealthRecordInput) => {
     requireUnlocked()
     const normalized = normalizedHealthRecord(input)
-    if (!normalized || (normalized.kind !== 'coverage' && normalized.date > localDateKey())) {
+    const today = localDateKey()
+    if (!normalized || (normalized.kind !== 'coverage' && normalized.date > today) ||
+      (normalized.resolvedOn && normalized.resolvedOn > today)) {
       throw new Error(t('请检查健康记录的标题、日期和类型'))
     }
     await store.mutate((draft) => {
@@ -282,18 +310,27 @@ export function registerHealthIpc(deps: HealthIpcDeps): () => void {
       const existing = normalized.id ? records.find((item) => item.id === normalized.id) : undefined
       if (normalized.id && (!existing || existing.kind !== normalized.kind)) throw new Error(t('健康记录已变更，请重新打开'))
       const link = normalized.plan
+      let linkedTreatment: HealthTreatmentEntry | undefined
       if (link && !sameHealthPlan(existing?.plan, link)) {
         const plan = draft.plans.find((item) => item.id === link.planId)
         const checkin = draft.checkins.find((item) => item.planId === link.planId && item.date === link.date)
-        if (!plan || healthFollowUp(plan) !== normalized.kind || !isDoneRecord(checkin) ||
+        const followUp = normalized.kind === 'symptom' ? 'visit' : normalized.kind
+        if (!plan || healthFollowUp(plan) !== followUp || !isDoneRecord(checkin) ||
             records.some((item) => sameHealthPlan(item.plan, link))) {
           throw new Error(t('关联健康计划已变更，请重新打开'))
+        }
+        if (followUp === 'visit') {
+          linkedTreatment = { id: randomId('symptom-'), kind: 'treatment', method: 'visit',
+            date: checkin?.completedDate || link.date, title: plan.title, description: '', details: '' }
         }
       }
       const record: HealthRecord = {
         ...normalized,
         id: existing?.id || randomId('health-'),
         updatedAt: new Date().toISOString(),
+        timeline: normalized.kind === 'symptom'
+          ? [...(existing?.timeline || []), ...(linkedTreatment ? [linkedTreatment] : [])].sort((a, b) => a.date.localeCompare(b.date))
+          : undefined,
         analysis: existing && existing.title === normalized.title && existing.notes === normalized.notes && existing.date === normalized.date
           ? existing.analysis : undefined
       }
@@ -306,6 +343,53 @@ export function registerHealthIpc(deps: HealthIpcDeps): () => void {
       }
     })
     return stateChanged()
+  })
+
+  handle('health:save-symptom-entry', async (_event, recordId: string, input: HealthSymptomEntryInput) => {
+    requireUnlocked()
+    const entry = normalizeSymptomEntry(input)
+    if (!entry || entry.date > localDateKey() || (input.id !== undefined && entry.id !== input.id)) {
+      throw new Error(t('请检查时间线的日期、事件或状况'))
+    }
+    await store.mutate((draft) => {
+      requireUnlocked()
+      const record = symptomRecord(draft.health, recordId)
+      const timeline = record.timeline ??= []
+      const existing = entry.id ? timeline.findIndex((item) => item.id === entry.id && item.kind === entry.kind) : -1
+      if (entry.id && existing < 0) throw new Error(t('身体异常记录已变更，请重新打开'))
+      const next = { ...entry, id: entry.id || randomId('symptom-') }
+      if (existing >= 0) timeline[existing] = next
+      else timeline.push(next)
+      timeline.sort((a, b) => a.date.localeCompare(b.date))
+      record.updatedAt = new Date().toISOString()
+    })
+    return stateChanged()
+  })
+
+  handle('health:delete-symptom-entry', async (_event, recordId: string, entryId: string) => {
+    requireUnlocked()
+    await store.mutate((draft) => {
+      requireUnlocked()
+      const record = symptomRecord(draft.health, recordId)
+      record.timeline = (record.timeline || []).filter((item) => item.id !== entryId)
+      record.updatedAt = new Date().toISOString()
+    })
+    return stateChanged()
+  })
+
+  handle('health:export-symptom', async (_event, recordId: string) => {
+    requireUnlocked()
+    const record = symptomRecord(store.get().health, recordId)
+    const result = await dialog.showSaveDialog({
+      title: t('导出健康统计表'),
+      defaultPath: `ConTeam-${record.date}-health.csv`,
+      filters: [{ name: 'CSV', extensions: ['csv'] }]
+    })
+    requireUnlocked()
+    if (result.canceled || !result.filePath) return false
+    const current = symptomRecord(store.get().health, recordId)
+    await writeFile(result.filePath, symptomCsv(current), 'utf8')
+    return true
   })
 
   handle('health:delete-record', async (_event, id: string) => {

@@ -7,9 +7,9 @@ import {
   actionsPrompt, AI_BUSINESS_CHANNELS, approvalVersion, approvedCall, checkUnchangedLocks,
   getApproval, setAiRecordLock, snapshotLockedRecords, validateApproval
 } from './aiActions'
-import type { ChatOptions, WebSearchUpdate } from '../shared/aiContracts'
+import { searchConnectionKey, type ChatOptions, type WebSearchUpdate } from '../shared/aiContracts'
 import { addTurnMaterial, ChatAttachments, searchChatTurn } from './aiTurn'
-import { currentSearch, runWebSearch, saveSearchConfig, searchForTurn, setSearchProfile } from './aiWebSearch'
+import { currentSearch, saveSearchConfig, searchForTurn, setSearchProfile, testWebSearch } from './aiWebSearch'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { APP_VERSION } from '../shared/version'
 import { associatedPetCon, petSettingText } from '../shared/petChat'
@@ -24,6 +24,7 @@ import {
   type IpcMainInvokeEvent
 } from 'electron'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
@@ -278,6 +279,22 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   pet.setChatLifecycle?.({ cancel: () => petChat.cancel(), settingsChanged: () => petChat.settingsChanged() })
   const activeChats = new Map<string, ChatRequest>()
   const memoryJobs = new Map<ConKind, AbortController>()
+  const analysisJobs = new Map<AnalysisKind, { key: string; controller: AbortController; response: Promise<AnalysisResponse> }>()
+  let dailyTimer: ReturnType<typeof setTimeout> | undefined
+
+  type AnalysisResponse = { ok: boolean; text?: string; error?: string; state?: PublicState }
+  const analysisConnection = (settings: Settings): string =>
+    createHash('sha256').update(searchConnectionKey(settings.ai)).digest('hex')
+  const analysisKey = (settings: Settings): string => {
+    const { ai } = settings
+    return JSON.stringify([session.username, analysisConnection(settings), ai.apiKeyEnc, ai.consentAt,
+      ai.temperature, ai.thinkingMode, ai.dataScope, ai.memory.dataAccess.economy, settings.language, settings.displayCurrency])
+  }
+  const stopAnalyses = (): void => {
+    clearTimeout(dailyTimer)
+    for (const job of analysisJobs.values()) job.controller.abort()
+    analysisJobs.clear()
+  }
 
   const summarizeMemory = async (
     con: ConKind,
@@ -409,6 +426,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     petChat.cancel()
     for (const request of activeChats.values()) request.controller.abort()
     for (const controller of memoryJobs.values()) controller.abort()
+    stopAnalyses()
     activeChats.clear()
     reports.clear()
     pet.setLocked(true)
@@ -437,24 +455,27 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     broadcast: broadcastState
   })
 
-  const ensureDailyAnalysis = (): void => {
+  const canStartDailyAnalysis = (): boolean => {
     const state = store.get()
-    if (!state.settings.ai.apiKeyEnc || !state.settings.ai.autoDaily) return
-    if (!state.settings.ai.consentAt) return
-    if (!state.assets.length) return
+    const config = state.settings.ai
+    if (!session.username || session.locked || !config.autoDaily || !config.apiKeyEnc ||
+      !config.model || !config.consentAt || !state.assets.length || analysisJobs.has('daily')) return false
     const today = localDateKey()
-    if (
-      state.analyses.some(
-        (item) => item.kind === 'daily' && item.date === today
-      )
-    )
-      return
-    setTimeout(() => {
-      if (!session.username) return
+    const connection = analysisConnection(state.settings)
+    return !state.analyses.some((item) => item.kind === 'daily' && item.date === today &&
+      item.model === config.model && (!item.connection || item.connection === connection))
+  }
+
+  const ensureDailyAnalysis = (): void => {
+    clearTimeout(dailyTimer)
+    if (!canStartDailyAnalysis()) return
+    dailyTimer = setTimeout(() => {
+      if (!canStartDailyAnalysis()) return
       void generateAnalysis('daily').catch((error) =>
         console.error('[ai] auto daily failed:', error)
       )
     }, 1500)
+    dailyTimer.unref()
   }
 
   const refreshAfterLogin = (): void => {
@@ -468,24 +489,34 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     }, 1200)
   }
 
-  async function generateAnalysis(kind: AnalysisKind): Promise<{
-    ok: boolean
-    text?: string
-    error?: string
-    state?: PublicState
-  }> {
+  function generateAnalysis(kind: AnalysisKind): Promise<AnalysisResponse> {
     requireAuth(session)
     requireUnlocked(session)
     const state = store.get()
+    const key = analysisKey(state.settings)
+    const previous = analysisJobs.get(kind)
+    if (previous?.key === key && !previous.controller.signal.aborted) return previous.response
+    previous?.controller.abort()
+    const controller = new AbortController()
+    const response = runAnalysis(kind, state, key, controller.signal).finally(() => {
+      if (analysisJobs.get(kind)?.controller === controller) analysisJobs.delete(kind)
+    })
+    analysisJobs.set(kind, { key, controller, response })
+    return response
+  }
+
+  async function runAnalysis(kind: AnalysisKind, state: AppState, key: string, signal: AbortSignal): Promise<AnalysisResponse> {
+    const stillCurrent = (settings: Settings): boolean => !signal.aborted && !session.locked && analysisKey(settings) === key
     syncPortfolio(state)
     const ctx = buildPromptContext(store, session)
     const localText = buildLocalAnalysis(kind, ctx)
     let text = localText
     let model = 'local'
+    let connection: string | undefined
     let ok = true
     let error: string | undefined
 
-    if (state.settings.ai.apiKeyEnc && state.settings.ai.consentAt) {
+    if (state.settings.ai.apiKeyEnc && state.settings.ai.consentAt && state.settings.ai.model) {
       try {
         const messages =
           kind === 'daily'
@@ -493,11 +524,17 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             : kind === 'charts'
               ? buildChartsAnalysisMessages(ctx, 30)
               : buildDetailsAnalysisMessages(ctx)
+        let incomplete = false
         text = await ai.complete(state.settings, messages, {
-          maxTokens: 1000,
-          kind: 'analysis'
+          maxTokens: 1800,
+          timeoutMs: 90_000,
+          kind: 'analysis',
+          signal,
+          onIncomplete: () => { incomplete = true }
         })
+        if (incomplete) throw new Error(t('AI 分析返回不完整，请重试'))
         model = state.settings.ai.model
+        connection = analysisConnection(state.settings)
       } catch (aiError) {
         ok = false
         error = asErrorMessage(aiError, t("AI 分析失败"))
@@ -506,20 +543,23 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       }
     } else {
       ok = false
-      error = state.settings.ai.apiKeyEnc
+      error = state.settings.ai.apiKeyEnc && state.settings.ai.model
         ? t("尚未确认 AI 数据范围，已生成本地规则分析")
         : t("未配置 AI，已生成本地规则分析")
       model = 'local'
     }
 
     const now = new Date()
+    if (!stillCurrent(store.getSettings())) return { ok: false, error: t('AI 分析设置已变更，请重新生成') }
     await store.mutate((draft) => {
+      if (!stillCurrent(draft.settings)) throw new Error(t('AI 分析设置已变更，请重新生成'))
       draft.analyses.push({
         id: randomId('analysis-'),
         date: localDateKey(now),
         kind,
         text,
         model,
+        connection,
         metrics: {
           totalCNY: ctx.derived.totalCNY,
           changeCNY: ctx.derived.delta.changeCNY,
@@ -792,6 +832,16 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     petChat.settingsChanged()
     await pet.applySettings()
     broadcastState()
+    if (update.ai) {
+      const key = analysisKey(store.getSettings())
+      for (const [kind, job] of analysisJobs) {
+        if (job.key !== key) {
+          job.controller.abort()
+          analysisJobs.delete(kind)
+        }
+      }
+      ensureDailyAnalysis()
+    }
     return currentPublicState(store, session)
   }
 
@@ -839,6 +889,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   })
 
   handle('auth:logout', async () => {
+    stopAnalyses()
     aiWork.interrupt()
     chatAttachments.clear()
     stopHealthWork()
@@ -867,6 +918,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       session.locked = false
       pet.setLocked(false)
       broadcastAuth()
+      ensureDailyAnalysis()
       setTimeout(() => void scheduler.tick(), 300)
       return { ok: true, state: currentPublicState(store, session) }
     } catch (error) {
@@ -1710,7 +1762,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     const settings = store.getSettings().ai
     const profile = currentSearch(settings)
     if (!profile) throw new Error(t('请先保存联网搜索设置'))
-    await runWebSearch(settings, profile, 'Find the latest public announcement from the Shanghai Stock Exchange and cite its source.')
+    await testWebSearch(settings, profile)
     await store.mutate((draft) => {
       requireUnlocked(session)
       const current = draft.settings.ai
@@ -1809,6 +1861,14 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     if (!state.settings.ai.consentAt) {
       return { error: t("请先在设置中确认 AI 发送的数据范围") }
     }
+    let symptom: import('../shared/healthTypes').HealthRecord | undefined
+    if (options?.healthRecordId !== undefined) {
+      if (con !== 'health' || !state.settings.ai.dataScope.health || !state.settings.ai.memory.dataAccess.health.health) {
+        return { error: t('请在隐私设置中授权 AI 读取健康数据') }
+      }
+      symptom = state.health.records.find(({ id, kind }) => id === options.healthRecordId && kind === 'symptom')
+      if (!symptom) return { error: t('身体异常记录已变更，请重新打开') }
+    }
     const searchProfile = searchForTurn(state.settings.ai, options?.webSearch)
     const attachment = chatAttachments.get(event.sender.id, username, options?.attachment)
     const userMessage = {
@@ -1816,6 +1876,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       role: 'user' as const,
       con,
       contextKey: chatContextKey(state, con),
+      healthRecordId: symptom?.id,
       content: text,
       attachmentName: attachment?.name,
       createdAt: new Date().toISOString()
@@ -1843,6 +1904,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         (item) =>
           (item.con || 'economy') === con &&
           item.contextKey === chatContextKey(store.get(), con) &&
+          item.healthRecordId === symptom?.id &&
           (!item.attachmentName || item.id === userMessage.id)
       )
     const scope = store.get().settings.ai.dataScope
@@ -1851,11 +1913,12 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       role: item.role,
       content: item.content
     }))
-    const system = buildChatSystemMessage(ctx, con)
+    const system = buildChatSystemMessage(ctx, con, symptom)
     const controls = { plans: canControlPlans(ctx.settings, con), motions: pet.motionCues() }
+    const actionState = symptom ? { ...state, health: { ...state.health, records: [symptom] } } : state
     const messages = [
-      { ...system, content: [system.content, t('优先完整回答核心问题。详细回复请分段，在输出预算内写完步骤和结论。'), replyActionPrompt(controls), actionsPrompt(state, con)].filter(Boolean).join('\n\n') },
-      ...memoryMessages(store.get(), con),
+      { ...system, content: [system.content, t('优先完整回答核心问题。详细回复请分段，在输出预算内写完步骤和结论。'), replyActionPrompt(controls), actionsPrompt(actionState, con)].filter(Boolean).join('\n\n') },
+      ...(symptom ? [] : memoryMessages(store.get(), con)),
       ...history
     ]
     void (async () => {
@@ -1864,7 +1927,14 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           ? await searchChatTurn(ai, state.settings, searchProfile, text,
             history.slice(0, -1).filter((message) => message.role === 'user').map((message) => message.content), controller.signal)
           : undefined
-        const stillActive = (): boolean => !controller.signal.aborted && session.username === username && !session.locked
+        const stillActive = (): boolean => {
+          if (controller.signal.aborted || session.username !== username || session.locked) return false
+          if (!symptom) return true
+          const current = store.get()
+          return Boolean(current.settings.ai.consentAt && current.settings.ai.dataScope.health &&
+            current.settings.ai.memory.dataAccess.health.health && current.health.records.some((record) =>
+              record.id === symptom.id && record.updatedAt === symptom.updatedAt))
+        }
         if (!stillActive()) throw new Error(t('对话已停止'))
         const reply = await ai.stream(
           state.settings,
@@ -1909,6 +1979,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             role: 'assistant' as const,
             con,
             contextKey: userMessage.contextKey,
+            healthRecordId: symptom?.id,
             content: result.content,
             createdAt: new Date().toISOString(),
             attachmentName: attachment?.name,
@@ -1917,7 +1988,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
             truncated: incomplete || undefined
           }
           draft.chat.push(replyMessage)
-          if (!attachment) rememberExchange(draft, con, userMessage, replyMessage)
+          if (!attachment && !symptom) rememberExchange(draft, con, userMessage, replyMessage)
           trimConChat(draft, con)
         })
         if (!stillActive()) throw new Error(t("对话已停止"))
@@ -2192,6 +2263,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       for (const controller of memoryJobs.values()) controller.abort()
       for (const request of activeChats.values()) request.controller.abort()
       stopHealthWork()
+      stopAnalyses()
       reports.clear()
       petChat.cancel(); pet.clearBubble()
       aiWork.interrupt()
@@ -2347,6 +2419,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       for (const request of activeChats.values()) request.controller.abort()
       aiWork.interrupt()
       stopHealthWork()
+      stopAnalyses()
       reports.clear()
       petChat.cancel(); pet.clearBubble()
       await backups.restore(cleanText(name, 80))

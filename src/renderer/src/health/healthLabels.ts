@@ -19,7 +19,6 @@ export const HEALTH_UNITS: Record<HealthMetric, string> = {
 }
 
 export const HEALTH_RECORD_LABELS: Record<HealthRecordKind, string> = {
-  get visit() { return t('就医记录') },
   get exam() { return t('体检记录') },
   get symptom() { return t('身体异常') },
   get coverage() { return t('健康方案') }

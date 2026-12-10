@@ -2,7 +2,7 @@ import type { AppState, PersistedData, Settings } from '../shared/types'
 import { defaultMemorySettings, emptyMemories } from '../shared/memory'
 import { defaultPetEdgeSettings } from '../shared/petEdge'
 
-export const SCHEMA_VERSION = 7
+export const SCHEMA_VERSION = 8
 
 export const FALLBACK_FX_RATES: Record<string, number> = {
   CNY: 1,

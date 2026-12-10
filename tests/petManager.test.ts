@@ -205,28 +205,27 @@ describe('companion chat window and quick actions', () => {
     manager.clearBubble()
     expect(window.bounds.height).toBe(450)
   })
-  it('closes chat before dragging, keeps its anchor, and blocks bubbles during the drag', async () => {
+  it('keeps a conversation and accepts its reply while blocking reminders during dragging', async () => {
     const cancel = vi.fn()
     manager.setChatLifecycle({ cancel, settingsChanged: vi.fn() })
     manager.show()
     manager.openChat()
     const window = h.windows[0],
+      height = window.bounds.height,
       bottom = window.bounds.y + window.bounds.height
     manager.dragStart()
-    expect(cancel).toHaveBeenCalledTimes(1)
-    expect(window.bounds.height).toBe(450)
+    expect(cancel).not.toHaveBeenCalled()
+    expect(window.bounds.height).toBe(height)
     expect(window.bounds.y + window.bounds.height).toBe(bottom)
-    expect(manager.runtime().bubble).toBeNull()
-    expect(manager.context().bubble).toBeNull()
-    manager.openChat()
-    manager.showChat('Late reply')
+    expect(manager.runtime().bubble?.kind).toBe('chat')
+    manager.showChat('Reply during drag')
     manager.sendBubble({ id: 'reminder', text: 'Reminder', actions: [] })
-    expect(manager.runtime().bubble).toBeNull()
+    expect(manager.runtime().bubble).toMatchObject({ kind: 'chat', text: 'Reply during drag' })
     window.setPosition(50, 100)
     await manager.dragEnd()
-    expect(state.settings.pet).toMatchObject({ x: 50, y: 100 })
-    expect(manager.runtime().bubble).toBeNull()
-    expect(manager.context().bubble).toBeTruthy()
+    expect(state.settings.pet.x).toBe(50)
+    expect(manager.runtime().bubble).toMatchObject({ kind: 'chat', text: 'Reply during drag' })
+    expect(cancel).not.toHaveBeenCalled()
   })
   it('does not save an avatar chosen from a dialog after the app has locked', async () => {
     let finish!: (value: any) => void

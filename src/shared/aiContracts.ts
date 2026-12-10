@@ -40,6 +40,7 @@ export interface ChatAttachment {
 export interface ChatOptions {
   webSearch?: boolean
   attachment?: string
+  healthRecordId?: string
 }
 
 export interface ChatSource {

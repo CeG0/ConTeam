@@ -178,8 +178,8 @@ export class PetManager {
   }
 
   showChat(text: string, busy = false, error = false, truncated = false, system = false, search?: import('./aiWebSearch').SearchResult): void {
-    if (this.locked || this.dragging || !this.canShow()) return
-    this.ensureRevealedImmediately(PET_CHAT_HEIGHT)
+    if (this.locked || !this.canShow() || (this.dragging && this.lastBubble?.kind !== 'chat')) return
+    if (!this.dragging) this.ensureRevealedImmediately(PET_CHAT_HEIGHT)
     this.markActivity()
     this.sendBubble({
       id: `pet-chat-${randomUUID()}`,
@@ -195,7 +195,7 @@ export class PetManager {
       actions: [],
       tone: error ? 'warn' : 'info'
     })
-    this.frameForBubble()
+    if (!this.dragging) this.frameForBubble()
   }
 
   private reclamp(): void {
@@ -963,8 +963,16 @@ export class PetManager {
   }
 
   sendBubble(bubble: PetBubble): void {
-    if (this.locked || this.dragging) return
+    if (this.locked) return
     if (this.lastBubble?.kind === 'chat' && bubble.kind !== 'chat') return
+    if (this.dragging) {
+      if (bubble.kind === 'chat' && this.lastBubble?.kind === 'chat' && this.window && !this.window.isDestroyed()) {
+        this.lastBubble = bubble
+        this.window.webContents.send('pet:bubble', { bubble })
+        this.pushRuntime()
+      }
+      return
+    }
     if (!this.canShow()) {
       showSystemNotification(bubble.title || 'ConTeam', bubble.text, () => this.deps.openMain())
       return
@@ -1144,7 +1152,7 @@ export class PetManager {
     this.edgeSide = null
     this.edgePhase = 'detached'
     this.peekArmed = true
-    if (this.lastBubble) this.clearBubble()
+    if (this.lastBubble && this.lastBubble.kind !== 'chat') this.clearBubble()
     else if (hadKeywordMotion || hadEdge) this.pushRuntime()
     this.dragStartCursor = screen.getCursorScreenPoint()
     const [x, y] = this.window.getPosition()
@@ -1159,11 +1167,10 @@ export class PetManager {
         y: Math.round(this.dragStartPos.y + cursor.y - this.dragStartCursor.y)
       }
       const area = this.displayFor({ ...bounds, x: proposed.x, y: proposed.y }).workArea
-      const clamped = clampForOffscreen(
-        { ...bounds, x: proposed.x, y: proposed.y },
-        this.sizePx(),
-        area
-      )
+      const position = { ...bounds, ...proposed }
+      const clamped = this.lastBubble?.kind === 'chat'
+        ? bubbleSafeFrame(position, bounds.height, area)
+        : clampForOffscreen(position, this.sizePx(), area)
       this.window.setPosition(clamped.x, clamped.y)
       this.markActivity()
     }, 16)
@@ -1177,13 +1184,15 @@ export class PetManager {
     this.stopDrag()
     this.dragging = false
     if (!this.window || this.window.isDestroyed()) return
+    const chatting = this.lastBubble?.kind === 'chat'
+    if (chatting) this.frameForBubble()
     const bounds = this.window.getBounds()
     const area = this.displayFor(bounds).workArea
     const size = this.sizePx()
-    const clamped = clampForOffscreen(bounds, size, area)
+    const clamped = chatting ? bounds : clampForOffscreen(bounds, size, area)
     this.window.setPosition(clamped.x, clamped.y)
     const sprite = petSpriteRect({ ...bounds, x: clamped.x, y: clamped.y }, size)
-    const adjacent = this.petSettings().edge.enabled
+    const adjacent = !chatting && this.petSettings().edge.enabled
       ? adjacentEdge(sprite, area, PET_EDGE_SNAP_PX)
       : null
     if (adjacent) {
