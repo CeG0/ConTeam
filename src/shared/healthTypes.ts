@@ -31,12 +31,35 @@ export interface HealthDay {
   manual: Partial<Record<HealthMetric, number>>
 }
 
-export const HEALTH_RECORD_KINDS = ['visit', 'exam', 'symptom', 'coverage'] as const
+export const HEALTH_RECORD_KINDS = ['exam', 'symptom', 'coverage'] as const
 export type HealthRecordKind = (typeof HEALTH_RECORD_KINDS)[number]
 export type HealthFollowUp = 'visit' | 'exam'
 
 export const HEALTH_COVERAGE_TYPES = ['employee', 'resident', 'commercial', 'supplemental', 'self-pay', 'other'] as const
 export type HealthCoverageType = (typeof HEALTH_COVERAGE_TYPES)[number]
+
+export const HEALTH_TREATMENT_METHODS = ['visit', 'self-medication', 'other'] as const
+export type HealthTreatmentMethod = (typeof HEALTH_TREATMENT_METHODS)[number]
+
+export interface HealthStatusEntry {
+  id: string
+  kind: 'status'
+  date: string
+  description: string
+}
+
+export interface HealthTreatmentEntry {
+  id: string
+  kind: 'treatment'
+  date: string
+  title: string
+  description: string
+  method: HealthTreatmentMethod
+  details: string
+}
+
+export type HealthSymptomEntry = HealthStatusEntry | HealthTreatmentEntry
+export type HealthSymptomEntryInput = (Omit<HealthStatusEntry, 'id'> | Omit<HealthTreatmentEntry, 'id'>) & { id?: string }
 
 export interface HealthPlanLink {
   planId: string
@@ -52,6 +75,8 @@ export interface HealthRecord {
   coverageType?: HealthCoverageType
   sourceFile?: string
   plan?: HealthPlanLink
+  resolvedOn?: string
+  timeline?: HealthSymptomEntry[]
   updatedAt: string
   analysis?: { text: string; at: string }
 }
@@ -62,7 +87,7 @@ export interface HealthState {
   records: HealthRecord[]
 }
 
-export type HealthRecordInput = Omit<HealthRecord, 'id' | 'updatedAt' | 'analysis'> & { id?: string }
+export type HealthRecordInput = Omit<HealthRecord, 'id' | 'updatedAt' | 'analysis' | 'timeline'> & { id?: string }
 export type HealthDayInput = { date: string; manual: Partial<Record<HealthMetric, number | null>> }
 
 export interface WearableSettings {

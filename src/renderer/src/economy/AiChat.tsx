@@ -18,7 +18,11 @@ const SUGGESTIONS = [
   t('结合今日消费给我一些建议')
 ]
 
-export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactElement {
+export function AiChat({ con = 'economy', healthRecordId, initialPrompt }: {
+  con?: ConKind
+  healthRecordId?: string
+  initialPrompt?: string
+}): React.ReactElement {
   const state = useApp((store) => store.state)
   const activeStreaming = useApp((store) => store.streaming)
   const streaming = activeStreaming?.con === con ? activeStreaming : null
@@ -27,7 +31,8 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
   const stopStreaming = useApp((store) => store.stopStreaming)
   const showToast = useApp((store) => store.showToast)
   const openModal = useApp((store) => store.openModal)
-  const [input, setInputValue] = useState('')
+  const [input, setInputValue] = useState(initialPrompt || '')
+  const [relatedRecordId, setRelatedRecordId] = useState(healthRecordId)
   const inputVersion = useRef(0)
   const pendingSend = useRef(false)
   const setInput = (value: string): void => {
@@ -50,7 +55,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
   const hasConsent = Boolean(state.settings.ai.consentAt)
   const conMessages = state.chat.filter((item) => (item.con || 'economy') === con)
   const archives = state.chatArchives.filter((item) => (item.con || 'economy') === con)
-  const messages = conMessages.slice(-80)
+  const messages = conMessages.filter((item) => !relatedRecordId || item.healthRecordId === relatedRecordId).slice(-80)
   const suggestions =
     con === 'diet'
       ? [t('用保存的食谱推荐一天的搭配'), t('哪些菜适合少油烹饪？'), t('帮我安排一份均衡的晚餐')]
@@ -73,6 +78,11 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
       showToast(t('请先确认 AI 发送的数据范围'), 'info')
       return
     }
+    if (relatedRecordId && (!state.settings.ai.dataScope.health || !state.settings.ai.memory.dataAccess.health.health)) {
+      openModal({ kind: 'settings', tab: 'privacy' })
+      showToast(t('请在隐私设置中授权 AI 读取健康数据'), 'info')
+      return
+    }
     pendingSend.current = true
     setSending(true)
     const { options, restore } = tools.take()
@@ -80,7 +90,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
     const sentVersion = inputVersion.current
     let accepted = false
     try {
-      const result = await api.ai.send(text, con, options)
+      const result = await api.ai.send(text, con, relatedRecordId ? { ...options, healthRecordId: relatedRecordId } : options)
       if (result.error) {
         showToast(result.error, 'error')
         return
@@ -200,11 +210,15 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
             </>
           }
         >
+          {relatedRecordId && <div className="ai-tool-row">
+            <Badge tone="info">{t('已关联身体异常')}</Badge>
+            <Button size="sm" variant="ghost" onClick={() => setRelatedRecordId(undefined)}>{t('解除关联')}</Button>
+          </div>}
           <div className={`chat-memory-bar ${history ? 'on' : 'off'}`}>
             <span>
               {history
                 ? t('发送权限兼容的最近 12 条本 Con 消息{0}', {
-                    '0': state.settings.ai.memory.enabled
+                    '0': !relatedRecordId && state.settings.ai.memory.enabled
                       ? t(' · 每 {0} 轮总结长期记忆', {
                           '0': state.settings.ai.memory.summaryEvery
                         })

@@ -343,10 +343,16 @@ describe('companion motions', () => {
     expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(idle)
   })
 
-  it('closes chat after crossing the drag threshold and restores idle on release', async () => {
+  it('preserves the active reply and draft after crossing the drag threshold', async () => {
     setup()
     h.value.automaticMotionImages = { idle, click, drag }
+    let finish!: (result: { ok: boolean }) => void
+    h.api.pet.chatSend.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
     await chat()
+    const input = screen.getByLabelText(companionInput()) as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: 'First question' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    fireEvent.change(input, { target: { value: 'Next draft' } })
     const target = portrait()
     fireEvent.pointerDown(target, start)
     fireEvent.pointerMove(target, { ...start, screenX: 13 })
@@ -355,12 +361,15 @@ describe('companion motions', () => {
 
     fireEvent.pointerMove(target, { ...start, screenX: 24 })
     expect(h.api.pet.dragStart).toHaveBeenCalledOnce()
-    expect(screen.queryByLabelText(companionInput())).toBeNull()
-    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(drag)
-    emit({ id: 'late', kind: 'chat', text: 'Late reply', actions: [] })
-    expect(screen.queryByLabelText(companionInput())).toBeNull()
+    expect(screen.getByLabelText(companionInput())).toBe(input)
+    emit({ id: 'reply', kind: 'chat', text: 'Reply during drag', actions: [] })
+    await act(async () => finish({ ok: true }))
+    expect(screen.getByText('Mimi：Reply during drag')).toBeTruthy()
+    expect(input.value).toBe('Next draft')
     fireEvent.pointerUp(target, start)
-    expect(screen.getByAltText('Mimi').getAttribute('src')).toBe(idle)
+    expect(screen.getByLabelText(companionInput())).toBe(input)
+    expect(h.api.pet.clearBubble).not.toHaveBeenCalled()
+    expect(h.api.pet.chatCancel).not.toHaveBeenCalled()
     expect(h.api.pet.context).toHaveBeenCalledTimes(1)
     expect(h.api.pet.dragEnd).toHaveBeenCalledOnce()
   })

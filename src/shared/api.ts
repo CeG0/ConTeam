@@ -1,5 +1,5 @@
 import type { AppLanguage } from './i18n'
-import type { HealthDayInput, HealthProfile, HealthRecordInput, WearableUpdate } from './healthTypes'
+import type { HealthDayInput, HealthProfile, HealthRecordInput, HealthSymptomEntryInput, WearableUpdate } from './healthTypes'
 import type {
   AiChatStartResult,
   AiDiagnostic,
@@ -165,6 +165,9 @@ export interface ConTeamApi {
     saveProfile(input: HealthProfile): Promise<PublicState>
     saveReadings(input: HealthDayInput): Promise<PublicState>
     saveRecord(input: HealthRecordInput): Promise<PublicState>
+    saveSymptomEntry(recordId: string, input: HealthSymptomEntryInput): Promise<PublicState>
+    deleteSymptomEntry(recordId: string, entryId: string): Promise<PublicState>
+    exportSymptom(recordId: string): Promise<boolean>
     deleteRecord(id: string): Promise<PublicState>
     importExam(): Promise<{ name: string; text: string } | undefined>
     analyzeExam(id: string): Promise<PublicState>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const harness = vi.hoisted(() => ({
@@ -15,7 +15,7 @@ vi.mock('electron', () => ({
       harness.handlers.set(channel, handler)
   },
   net: { fetch: vi.fn() },
-  dialog: { showOpenDialog: vi.fn() },
+  dialog: { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() },
   nativeImage: {},
   shell: { openExternal: vi.fn(async () => {}) }
 }))
@@ -267,6 +267,10 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     await invoke('ai:save-web-search', { protocol: 'glm', endpoint: glmEndpoint, defaultOn: true, useChatKey: true })
     vi.mocked(net.fetch).mockResolvedValueOnce(glm())
     await invoke('ai:test-web-search')
+    const glmProbe = JSON.parse(vi.mocked(net.fetch).mock.calls[0][1]!.body as string)
+    expect(glmProbe).toMatchObject({ model: 'glm-test', max_tokens: 768,
+      tools: [{ web_search: { count: 3, search_result: true } }] })
+    expect(glmProbe.tools[0].web_search.content_size).toBeUndefined()
     vi.mocked(net.fetch).mockClear()
     vi.mocked(net.fetch).mockResolvedValueOnce(glm())
     await send('你好', 'economy')
@@ -278,6 +282,9 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     await invoke('ai:save-web-search', { protocol: 'responses', endpoint: openAiEndpoint, defaultOn: true, useChatKey: true })
     vi.mocked(net.fetch).mockResolvedValueOnce(responses())
     await invoke('ai:test-web-search')
+    expect(JSON.parse(vi.mocked(net.fetch).mock.calls.at(-1)![1]!.body as string)).toMatchObject({
+      model: 'gpt-test', tools: [{ type: 'web_search', search_context_size: 'low' }]
+    })
     vi.mocked(net.fetch).mockClear()
     vi.mocked(net.fetch).mockResolvedValueOnce(response('Default search terms')).mockResolvedValueOnce(responses())
     await send('仍然查公告', 'economy')
@@ -289,6 +296,44 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     expect(store.get().chat.at(-1)?.sources).toMatchObject([source])
     const prior = await invoke('ai:save-config', { baseUrl: glmBase, model: 'glm-test' })
     expect(prior.settings.ai.webSearch).toMatchObject({ protocol: 'glm', defaultOn: true, verifiedAt: expect.any(String) })
+  })
+
+  it('reports a search test timeout while keeping the connection unverified', async () => {
+    const { invoke } = setup()
+    await invoke('ai:save-config', { apiKey: 'test', consent: true })
+    await invoke('ai:save-web-search', {
+      protocol: 'json-search', endpoint: 'https://search.example.test/api', defaultOn: true, useChatKey: false
+    })
+    vi.mocked(net.fetch).mockRejectedValueOnce(new DOMException('The operation timed out', 'TimeoutError'))
+    await expect(invoke('ai:test-web-search')).rejects.toThrow('联网搜索测试超时')
+    expect((await invoke('state:get')).settings.ai.webSearch.verifiedAt).toBeUndefined()
+  })
+
+  it('runs the daily analysis using the latest configured model after a local fallback', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { invoke, store } = setup()
+      await invoke('assets:upsert', { name: '分析测试', type: 'savings', amount: 100,
+        meta: { kind: 'savings', bank: '测试银行', savingsType: '活期' } })
+      const local = await invoke('finance:generate-analysis', 'daily')
+      expect(local.ok).toBe(false)
+      expect(store.get().analyses.at(-1)?.model).toBe('local')
+      await invoke('ai:save-config', { baseUrl: 'https://old.example.test/v1', model: 'old-model',
+        apiKey: 'test', consent: true, autoDaily: true })
+      await invoke('ai:save-config', { baseUrl: 'https://api.openai.com/v1', model: 'gpt-5' })
+      vi.mocked(net.fetch).mockResolvedValueOnce(response('每日分析已完成'))
+      await vi.advanceTimersByTimeAsync(1600)
+      await vi.waitFor(() => expect(store.get().analyses.at(-1)).toMatchObject({ model: 'gpt-5', text: '每日分析已完成' }))
+      expect(net.fetch).toHaveBeenCalledTimes(1)
+      const [url, init] = vi.mocked(net.fetch).mock.calls[0]
+      expect(url).toBe('https://api.openai.com/v1/chat/completions')
+      const payload = JSON.parse(init!.body as string)
+      expect(payload).toMatchObject({ model: 'gpt-5', max_completion_tokens: 4096 })
+      expect(payload).not.toHaveProperty('temperature')
+      expect(payload).not.toHaveProperty('max_tokens')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('grounds a follow-up search in user history and preserves distinct sources in a long reply', async () => {
@@ -713,6 +758,63 @@ describe('V1.4.7 transaction dates and health integrations', () => {
   })
 })
 
+
+describe('symptom tracking through real IPC', () => {
+  it('saves a timeline, exports the case duration, and sends only the authorized selected case', async () => {
+    const { invoke, send, store } = setup()
+    const today = localDateKey()
+    const start = addDays(today, -4)
+    const resolvedOn = addDays(today, -1)
+    const input = { kind: 'symptom', title: 'Focused case', date: start, notes: 'Recorded onset', resolvedOn }
+    const saved = await invoke('health:save-record', input)
+    const id = saved.health.records[0].id
+    await invoke('health:save-record', { kind: 'symptom', title: 'Unrelated case', date: today, notes: 'UNRELATED_HEALTH' })
+    await invoke('health:save-symptom-entry', id, { kind: 'status', description: 'Current condition', date: resolvedOn })
+    const next = await invoke('health:save-symptom-entry', id, {
+      kind: 'treatment', title: 'Past visit', date: start, method: 'visit', description: 'Reported symptoms', details: 'Treatment details'
+    })
+    expect(next.health.records[0].timeline.map((entry: { kind: string }) => entry.kind)).toEqual(['treatment', 'status'])
+    const edited = await invoke('health:save-record', { ...input, id, notes: 'Updated onset' })
+    expect(edited.health.records[0].timeline).toHaveLength(2)
+    const dir = await mkdtemp(join(tmpdir(), 'conteam-health-statistics-'))
+    const file = join(dir, 'case.csv')
+    try {
+      vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({ canceled: false, filePath: file })
+      expect(await invoke('health:export-symptom', id)).toBe(true)
+      const csv = await readFile(file, 'utf8')
+      expect(csv).toContain('"Focused case","' + start + '","' + resolvedOn + '","4"')
+      expect(csv).toContain('"Past visit","Reported symptoms","就医","Treatment details"')
+      expect(csv).toContain('"状况更新","Current condition"')
+    } finally {
+      await rm(file, { force: true })
+      await rmdir(dir)
+    }
+    await invoke('ai:save-config', { apiKey: 'test', consent: true })
+    expect((await invoke('ai:send', 'Review this case', 'health', { healthRecordId: id })).error).toContain('授权')
+    await invoke('ai:save-config', { dataScope: { health: true } })
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('The timeline was reviewed'))
+    await send('Review this case', 'health', { healthRecordId: id, webSearch: false })
+    const body = vi.mocked(net.fetch).mock.calls.at(-1)![1]!.body as string
+    expect(body).toContain('Treatment details')
+    expect(body).toContain('Current condition')
+    expect(body).not.toContain('UNRELATED_HEALTH')
+    expect(body).not.toContain('Unrelated case')
+    expect(store.get().chat.at(-1)).toMatchObject({ healthRecordId: id })
+  })
+
+  it('upgrades the coverage privacy scope to two independently saved choices', async () => {
+    const { invoke, store } = setup()
+    await store.mutate((draft) => {
+      draft.settings.privacyHidden = { hideHealth: ['health:record:coverage'] }
+      draft.health.records = [{ id: 'coverage', kind: 'coverage', title: 'Policy', date: localDateKey(),
+        notes: 'Terms', coverageType: 'commercial', updatedAt: '' }]
+    })
+    await store.replaceAll(store.get())
+    expect(store.get().settings.privacyHidden?.hideHealth).toEqual(['health:record:coverage:title', 'health:record:coverage:content'])
+    await invoke('privacy:set-scope', 'hideHealth', 'health:record:coverage:title', false)
+    expect(store.get().settings.privacyHidden?.hideHealth).toEqual(['health:record:coverage:content'])
+  })
+})
 
 describe('V1.4.1 plan and platform workflows', () => {
   const today = localDateKey()

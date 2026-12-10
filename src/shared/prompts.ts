@@ -14,8 +14,8 @@ import type {
 import type { ReportData } from './reportTypes'
 import { completionSummary } from './planRecords'
 import { cnyToDisplay, displayCode, formatCNY, formatPercent } from './money'
-import type { HealthState } from './healthTypes'
-import { healthAdvisorRole, healthContext } from './healthPrompt'
+import type { HealthRecord, HealthState } from './healthTypes'
+import { healthAdvisorRole, healthContext, symptomContext } from './healthPrompt'
 
 export interface AiMessage {
   role: 'system' | 'user' | 'assistant'
@@ -234,7 +234,8 @@ export function buildDetailsAnalysisMessages(ctx: PromptContext): AiMessage[] {
 
 export function buildChatSystemMessage(
   ctx: PromptContext,
-  con: ConKind = 'economy'
+  con: ConKind = 'economy',
+  symptom?: HealthRecord
 ): AiMessage {
   const access = ctx.settings.ai.memory?.dataAccess?.[con] || {
     economy: con === 'economy',
@@ -299,7 +300,11 @@ export function buildChatSystemMessage(
         }))
     }
   }
-  if (access.health && scope.health && ctx.health) context.健康数据 = healthContext(ctx.health)
+  if (access.health && scope.health && ctx.health) {
+    context.健康数据 = con === 'health' && symptom?.kind === 'symptom'
+      ? symptomContext(symptom, ctx.date)
+      : healthContext(ctx.health, ctx.date)
+  }
   const roles: Record<ConKind, string> = {
     economy: t("私人财务顾问，分析收支与储蓄结构，不提供确定性投资指令"),
     plans: t("计划执行顾问，结合完成总结与延期原因给出下一步和可执行的时间安排"),

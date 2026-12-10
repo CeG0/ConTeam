@@ -1,10 +1,17 @@
-# ConTeam · Consultant Team V1.5.1
+# ConTeam · Consultant Team V1.5.1.1
 
 ConTeam 是一款面向 Windows 的本地桌面应用，包含经济、计划、饮食与健康四个 Con。可自定义的桌宠负责记账与计划提醒。数据默认保存在本机，AI 功能使用用户配置的 OpenAI 兼容接口。
 
-[下载 Windows x64 便携版](https://github.com/CeG0/ConTeam/releases/tag/v1.5.1) · [版本记录](CHANGELOG.md)
+[下载 Windows x64 便携版](https://github.com/CeG0/ConTeam/releases/tag/v1.5.1.1) · [版本记录](CHANGELOG.md)
 
-## V1.5.1 的 AI 工作
+## V1.5.1.1 更新
+
+- **身体异常时间线**记录异常起始、治疗经过和当前状态，显示持续天数，支持 CSV 导出。旧就医记录升级时移入时间线。在病例中点击「询问 AI」可打开预填问题的健康对话，病例内容按健康数据授权发送。
+- **保障方案隐私**可分别隐藏名称和内容，两项设置都可跨重启保留。
+- **桌宠与 AI**拖动桌宠时保留对话气泡、正在生成的回复和草稿。联网连接测试使用所选服务的轻量请求。每日分析按设置中的模型发送请求。
+- **Windows 便携版**修复任务栏图标，并为每次启动使用独立的临时解包目录。
+
+## AI 工作
 
 计划 Con 可以按你指定的时间派发工作给外部 Agent。ConTeam 可以获授权审阅交付、在同一会话中追问，并在需要你决策的节点停下。你核对结果后点击「验收通过并完成计划」，应用才会登记本次 AI 工作的完成记录。
 
@@ -26,7 +33,7 @@ ConTeam 是一款面向 Windows 的本地桌面应用，包含经济、计划、
 
 ConTeam 在已登录并运行时派发，可关闭主窗口保留托盘。锁屏派发由每个计划单独授权。休眠、关机或退出期间错过的派发，会在恢复运行后按所选规则补发、跳过或等待确认。
 
-### 本版同时修复
+### 对话与操作
 
 - **经济 Con**把 AI 写入锁移到编辑等操作旁，使用与编辑按钮相同的图标样式，小眼睛仍可单独控制金额显示。四个 Con 的 AI 操作和写入审批可继续使用。 [AI 操作规则](docs/V1.5.0-AI操作规则.md)
 - **对话**提高常规与桌宠的回复预算，保留更长的桌宠交付。服务商截断时显示已返回的正文和继续提示。支持直接发送文本附件，以及在当前回复生成期间编辑下一条草稿。
@@ -86,7 +93,8 @@ ConTeam 在已登录并运行时派发，可关闭主窗口保留托盘。锁屏
 ### 健康 Con
 
 - 在总览维护体重、身高、年龄、性别与每日指标。手动记录优先显示，清空后恢复当天的设备读数。两类数值都缺失时显示「未更新」，趋势图保留缺失日期。设置中的「隐藏健康数据」控制默认可见性，每张指标卡、趋势和记录都有单独的小眼睛。
-- 就医、体检、身体异常和保障方案记录保存在本机。体检支持导入 UTF-8 或带 BOM 的 UTF-16 TXT、CSV、JSON，确认文本后再保存。录入或导入时可以隐去常见标识。完成就医或体检计划后，通知中心和健康总览提供补录入口。
+- 体检、身体异常和保障方案记录保存在本机。体检支持导入 UTF-8 或带 BOM 的 UTF-16 TXT、CSV、JSON，确认文本后再保存。录入或导入时可以隐去常见标识。完成就医计划后可补录身体异常及就医经过，完成体检计划后可补录体检。
+- 为每次身体异常建立时间线，按日期记录状态变化、就医、自行用药或其他处置。页面展示持续天数，支持导出该病例的 CSV。保障方案的名称和内容可分别隐藏。
 - 在「隐私与数据」授权 AI 读取健康数据后，可用已配置的 AI 解读选定体检记录。健康对话可按授权分析近期数据、保障条款与报销资料。数据共享采用 Con 权限表，长期摘要仍由记忆设置控制。
 
 #### 可穿戴数据接入
@@ -155,7 +163,7 @@ Electron 主进程通过 HTTPS 拉取、校验并按自然日合并设备读数�
 - Electron 45 + electron-vite 6 + Vite 8 + React 19 + TypeScript
 - ECharts 6（按需引入 + 独立 chunk）
 - Zustand、dayjs、lucide-react
-- 本地 JSON 存储（原子写、每日/周备份、schema v7 迁移）
+- 本地 JSON 存储（原子写、每日/周备份、schema v8 迁移）
 - 主进程负责网络、文件、AI、行情、调度；渲染层仅通过 preload 白名单 API 通信
 - `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`
 
@@ -172,7 +180,7 @@ npm run typecheck    # 主进程/渲染层 TypeScript 检查
 npm test             # Vitest 单元测试
 npm run i18n:check   # 检查四种语言资源与界面覆盖
 npm run build        # 检查语言资源并构建 out/
-npm run dist         # 构建并打出 release/ConTeam-1.5.1-portable.exe
+npm run dist         # 构建并打出 release/ConTeam-1.5.1.1-portable.exe
 ```
 
 图标生成（一般无需重复执行）：
@@ -203,7 +211,7 @@ npm run mock-ai      # http://127.0.0.1:8787/api/paas/v4 · 模型 mock-conteam 
 `npm run dist` 使用 electron-builder 生成 **单文件 portable exe**：
 
 ```
-release/ConTeam-1.5.1-portable.exe
+release/ConTeam-1.5.1.1-portable.exe
 ```
 
 - 目标：Windows x64 portable，无安装过程；首次启动会自解压到临时目录，启动略慢。
@@ -298,6 +306,6 @@ resources/              # 托盘/窗口图标（extraResources）
 
 ## 版本
 
-V1.5.1 · 2026-12-10
+V1.5.1.1 · 2026-12-10
 
 > 本地目录 `期望/` 仅保留在工作区，通过 `.git/info/exclude` 排除；`.claude/settings.json` 纳入版本库以共享 Claude Code 的 git 守卫规则，个人配置 `.claude/settings.local.json` 已在 `.gitignore` 中忽略。

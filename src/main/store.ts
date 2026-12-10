@@ -20,7 +20,7 @@ import { readJsonFile, writeJsonAtomic } from './util'
 import { migratePersistedData } from './migrations'
 import { CON_KINDS, normalizeMemories, normalizeMemorySettings } from '../shared/memory'
 import { normalizeDiet } from '../shared/diet'
-import { normalizeHealth, normalizeWearable } from '../shared/health'
+import { coveragePrivacyScope, normalizeHealth, normalizeWearable } from '../shared/health'
 import { normalizeLanguage, setLanguage } from '../shared/i18n'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { normalizePetMotions } from '../shared/petMotions'
@@ -191,11 +191,20 @@ function normalizeState(raw: Partial<PersistedData> | null): AppState {
     (item, index) =>
       index === snapshots.length - 1 || item.date !== snapshots[index + 1]?.date
   )
+  const settings = mergeSettings(defaultSettings(), raw.settings as Partial<Settings> | undefined)
+  const health = normalizeHealth(raw.health)
+  if (settings.privacyHidden?.hideHealth) {
+    const scopes = new Set(settings.privacyHidden.hideHealth)
+    for (const record of health.records) {
+      if (record.kind === 'coverage' && scopes.delete('health:record:' + record.id)) {
+        scopes.add(coveragePrivacyScope(record.id, 'title'))
+        scopes.add(coveragePrivacyScope(record.id, 'content'))
+      }
+    }
+    settings.privacyHidden.hideHealth = [...scopes]
+  }
   return {
-    settings: mergeSettings(
-      defaultSettings(),
-      raw.settings as Partial<Settings> | undefined
-    ),
+    settings,
     assets: Array.isArray(raw.assets)
       ? raw.assets.filter((item) => item && item.id)
       : [],
@@ -215,7 +224,7 @@ function normalizeState(raw: Partial<PersistedData> | null): AppState {
     aiAutomation: normalizeAutomation(raw.aiAutomation),
     aiWork: normalizeAiWork(raw.aiWork),
     diet: normalizeDiet(raw.diet),
-    health: normalizeHealth(raw.health),
+    health,
     notifications: Array.isArray(raw.notifications)
       ? raw.notifications.filter((item) => item && item.id).slice(-200)
       : [],

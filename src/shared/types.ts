@@ -363,6 +363,7 @@ export interface Analysis {
   kind: AnalysisKind
   text: string
   model: string
+  connection?: string
   metrics: Record<string, number | string | boolean | null>
   createdAt: string
 }
@@ -372,6 +373,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   createdAt: string
+  healthRecordId?: string
   /** 输出被截断；仅 UI 提示，不写入正文、不回传给 AI */
   truncated?: boolean
   /** 旧消息未标记时属于经济 Con */
