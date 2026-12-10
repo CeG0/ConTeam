@@ -15,6 +15,7 @@ export type SettingsTab =
   | 'language'
   | 'account'
   | 'ai'
+  | 'ai-work'
   | 'privacy'
   | 'currency'
   | 'pet'
@@ -27,6 +28,7 @@ export type ModalState =
   | { kind: 'asset'; asset?: Asset }
   | { kind: 'transaction' }
   | { kind: 'plan'; plan?: Plan }
+  | { kind: 'ai-work'; planId: string; date: string }
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'confirm'; title: string; message: string; onConfirm: () => void }
   | null

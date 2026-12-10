@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Globe, Paperclip, X } from 'lucide-react'
 import type { ChatAttachment, ChatOptions, ChatSource, PublicWebSearch } from '@shared/aiContracts'
 import { t } from '@shared/i18n'
@@ -11,6 +11,7 @@ export function useChatTools(search: SearchStatus | undefined, onError: (message
   const [override, setOverride] = useState<{ key: string; value: boolean }>()
   const [attachment, setAttachment] = useState<ChatAttachment>()
   const [choosing, setChoosing] = useState(false)
+  const revision = useRef(0)
   const key = (search?.endpoint || '') + '|' + (search?.verifiedAt || '')
   const ready = Boolean(search?.verifiedAt)
   const webSearch = ready && (override?.key === key ? override.value : search?.defaultOn === true)
@@ -18,9 +19,13 @@ export function useChatTools(search: SearchStatus | undefined, onError: (message
   const choose = async (): Promise<void> => {
     if (choosing) return
     setChoosing(true)
+    const current = revision.current
     try {
       const file = await api.ai.chooseAttachment()
-      if (file) setAttachment(file)
+      if (file && revision.current === current) {
+        revision.current += 1
+        setAttachment(file)
+      }
     } catch (error) {
       onError(errorText(error))
     } finally {
@@ -30,20 +35,33 @@ export function useChatTools(search: SearchStatus | undefined, onError: (message
 
   const remove = (): void => {
     const previous = attachment
+    revision.current += 1
     setAttachment(undefined)
     if (previous) void api.ai.removeAttachment(previous.token).catch((error) => onError(errorText(error)))
   }
 
   return {
     ready, webSearch, attachment, choosing,
-    toggle: () => setOverride({ key, value: !webSearch }),
+    toggle: () => {
+      revision.current += 1
+      setOverride({ key, value: !webSearch })
+    },
     choose, remove,
-    take: (): ChatOptions => {
+    take: (): { options: ChatOptions; restore: () => void } => {
+      const sent = ++revision.current
       setOverride(undefined)
       setAttachment(undefined)
-      return { webSearch, attachment: attachment?.token }
+      return {
+        options: { webSearch, attachment: attachment?.token },
+        restore: () => {
+          if (revision.current !== sent) return
+          setOverride(override)
+          setAttachment(attachment)
+        }
+      }
     },
     reset: (): void => {
+      revision.current += 1
       setAttachment(undefined)
       setOverride(undefined)
     }
@@ -88,7 +106,7 @@ export function ChatSources({ sources, searchedAt, onError }: {
   if (!Array.isArray(sources) || !sources.length) return null
   return (
     <details className="ai-sources">
-      <summary>{t('联网来源')}{searchedAt ? ' · ' + formatDateTime(searchedAt) : ''}</summary>
+      <summary>{t('联网来源（{0}）', { '0': sources.length })}{searchedAt ? ' · ' + formatDateTime(searchedAt) : ''}</summary>
       <ul>
         {sources.map((source) => (
           <li key={source.url}>

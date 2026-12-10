@@ -48,6 +48,27 @@ export interface ChatSource {
   publishedAt?: string
 }
 
+export const CHAT_SOURCE_LIMIT = 15
+
+export function normalizeChatSources(value: unknown): ChatSource[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const sources = new Map<string, ChatSource>()
+  for (const row of value) {
+    if (sources.size === CHAT_SOURCE_LIMIT) break
+    if (typeof row?.url !== 'string' || row.url.length > 4000) continue
+    try {
+      const url = new URL(row.url)
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || sources.has(url.href)) continue
+      sources.set(url.href, {
+        url: url.href,
+        title: typeof row.title === 'string' && row.title.trim() ? row.title.trim().slice(0, 200) : url.hostname,
+        publishedAt: typeof row.publishedAt === 'string' ? row.publishedAt.slice(0, 50) : undefined
+      })
+    } catch { continue }
+  }
+  return sources.size ? [...sources.values()] : undefined
+}
+
 export function searchConnectionKey(ai: { baseUrl: string; model: string }): string {
   return JSON.stringify([ai.baseUrl.trim().replace(/\/+$/, ''), ai.model.trim()])
 }

@@ -27,6 +27,7 @@ import { normalizePetMotions } from '../shared/petMotions'
 import { normalizePetEdge } from '../shared/petEdge'
 import { normalizeSearchProfiles } from './aiWebSearch'
 import { normalizeAutomation } from './aiActions'
+import { normalizeAiWork } from './aiWorkState'
 
 function mergeSettings(
   base: Settings,
@@ -212,6 +213,7 @@ function normalizeState(raw: Partial<PersistedData> | null): AppState {
     chatArchives: normalizeChatArchives(raw.chatArchives),
     aiMemories: normalizeMemories(raw.aiMemories),
     aiAutomation: normalizeAutomation(raw.aiAutomation),
+    aiWork: normalizeAiWork(raw.aiWork),
     diet: normalizeDiet(raw.diet),
     health: normalizeHealth(raw.health),
     notifications: Array.isArray(raw.notifications)

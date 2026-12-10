@@ -1,5 +1,6 @@
 import { net } from 'electron'
 import {
+  CHAT_SOURCE_LIMIT,
   searchConnectionKey,
   type ChatSource,
   type PublicWebSearch,
@@ -13,7 +14,6 @@ import { decryptSecret, encryptSecret } from './security'
 
 const PROTOCOLS = ['glm', 'responses', 'zhipu-search', 'json-search'] as const
 const PROFILE_LIMIT = 24
-const RESULT_LIMIT = 8
 const SEARCH_TIMEOUT_MS = 45_000
 const RESPONSE_LIMIT = 2 * 1024 * 1024
 
@@ -198,41 +198,44 @@ function responseSearch(data: JsonObject): { entries: (SearchEntry | undefined)[
   })
   return {
     entries: [...annotations, ...sources].map((item) => source(item.url, item.title, undefined)),
-    answer: content.map((item) => string(item.text, 5000)).filter(Boolean).join('\n')
+    answer: string(content.map((item) => string(item.text, 8000)).filter(Boolean).join('\n'), 8000)
   }
 }
 
-export async function runWebSearch(
+async function retrieveWebSearch(
   ai: AiSettings,
   profile: StoredWebSearch,
   text: string,
   signal?: AbortSignal
-): Promise<SearchResult> {
+): Promise<{ entries: SearchEntry[]; answer: string }> {
   const key = decryptSecret(profile.useChatKey ? ai.apiKeyEnc : profile.keyEnc)
   if (profile.useChatKey && new URL(ai.baseUrl).origin !== new URL(profile.endpoint).origin) throw new Error(t('搜索接口与聊天接口站点不一致'))
   if (!key && profile.protocol !== 'json-search') throw new Error(t('请先配置搜索 API Key'))
-  const query = string(text, 2000)
+  const query = string(text, profile.protocol === 'zhipu-search' || profile.protocol === 'glm' ? 70 : 2000)
   if (!query) throw new Error(t('请输入搜索问题'))
   const model = profile.model || ai.model
   let body: JsonObject
   switch (profile.protocol) {
     case 'glm':
       body = {
-        model, stream: false, max_tokens: 1200,
+        model, stream: false, max_tokens: 3072,
         messages: [{ role: 'user', content: query }],
         tools: [{ type: 'web_search', web_search: {
-          enable: true, search_result: true, search_engine: profile.engine, search_query: query, count: RESULT_LIMIT
+          enable: true, search_result: true, search_engine: profile.engine, search_query: query, count: CHAT_SOURCE_LIMIT,
+          content_size: 'high',
+          search_prompt: t('围绕用户查询整理相关证据，保留日期和来源。网页结果如下：{search_result}')
         } }]
       }
       break
     case 'responses':
       body = {
-        model, input: query, tools: [{ type: 'web_search' }], tool_choice: 'required',
-        include: ['web_search_call.action.sources'], max_output_tokens: 1600, store: false
+        model, input: query, tools: [{ type: 'web_search', search_context_size: 'high' }], tool_choice: 'required',
+        instructions: t('检索与问题直接相关的公开资料。优先采用原始来源，必要时使用多个检索词，标注日期并引用网页。'),
+        include: ['web_search_call.action.sources'], max_output_tokens: 4096, store: false
       }
       break
     case 'zhipu-search':
-      body = { search_engine: profile.engine, search_query: query, search_intent: false, count: RESULT_LIMIT }
+      body = { search_engine: profile.engine, search_query: query, search_intent: false, count: CHAT_SOURCE_LIMIT, content_size: 'high' }
       break
     case 'json-search':
       body = { [profile.queryField || 'query']: query }
@@ -262,23 +265,60 @@ export async function runWebSearch(
   } else {
     const raw = profile.protocol === 'glm' ? data.web_search
       : profile.protocol === 'zhipu-search' ? data.search_result : getField(data, profile.resultsPath || 'results')
-    entries = (Array.isArray(raw) ? raw : []).map((item) => {
+    const message = profile.protocol === 'glm' && Array.isArray(data.choices) ? record(record(data.choices[0]).message) : {}
+    const toolResults = Array.isArray(message.tool_calls)
+      ? message.tool_calls.flatMap((call) => Array.isArray(record(call).search_result) ? record(call).search_result as unknown[] : [])
+      : []
+    const rows = [...(Array.isArray(raw) ? raw : []), ...toolResults]
+    entries = rows.map((item) => {
       const row = record(item)
       return profile.protocol === 'json-search'
         ? source(getField(row, profile.urlField || 'url'), getField(row, profile.titleField || 'title'), getField(row, profile.snippetField || 'snippet'))
         : source(row.link, row.title, row.content, row.publish_date)
     })
-    if (profile.protocol === 'glm' && Array.isArray(data.choices)) {
-      answer = string(record(record(data.choices[0]).message).content, 5000)
+    answer = string(message.content, 8000)
+  }
+  return { entries: entries.filter((item): item is SearchEntry => Boolean(item)), answer }
+}
+
+export async function runWebSearch(
+  ai: AiSettings,
+  profile: StoredWebSearch,
+  text: string,
+  signal?: AbortSignal,
+  alternative?: string
+): Promise<SearchResult> {
+  const unique = new Map<string, SearchEntry>()
+  const addEntries = (entries: SearchEntry[]): void => {
+    for (const item of entries) {
+      if (unique.size === CHAT_SOURCE_LIMIT) break
+      const canonical = new URL(item.url)
+      canonical.hash = ''
+      for (const key of [...canonical.searchParams.keys()]) {
+        if (/^(utm_|fbclid$|gclid$)/i.test(key)) canonical.searchParams.delete(key)
+      }
+      if (!unique.has(canonical.href)) unique.set(canonical.href, item)
     }
   }
-  const unique = new Map<string, SearchEntry>()
-  for (const item of entries) if (item && !unique.has(item.url)) unique.set(item.url, item)
-  const results = [...unique.values()].slice(0, RESULT_LIMIT)
+  const deadline = AbortSignal.timeout(SEARCH_TIMEOUT_MS)
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
+  const first = await retrieveWebSearch(ai, profile, text, requestSignal)
+  addEntries(first.entries)
+  let answer = first.answer
+  if (unique.size < 4 && alternative && alternative !== text && !requestSignal.aborted) {
+    try {
+      const supplemental = await retrieveWebSearch(ai, profile, alternative, requestSignal)
+      addEntries(supplemental.entries)
+      answer = string([answer, supplemental.answer].filter(Boolean).join('\n\n'), 8000)
+    } catch (error) {
+      if (!unique.size || signal?.aborted) throw error
+    }
+  }
+  const results = [...unique.values()]
   if (!results.length) throw new Error(t('搜索服务没有返回可验证的网页来源'))
   return {
     sources: results.map(({ title, url, publishedAt }) => ({ title, url, publishedAt })),
-    context: JSON.stringify({ answer, results }).slice(0, 18_000),
+    context: JSON.stringify({ query: text, answer, results }),
     searchedAt: new Date().toISOString()
   }
 }

@@ -1,11 +1,14 @@
 import { PetChatService } from './petChatService'
+import { AiWorkService } from './aiWorkService'
+import { authorizeAiWork } from './aiWorkState'
+import type { AiWorkAdoption, AiWorkConnectionInput, AiWorkDecision } from '../shared/aiWork'
 import { applyApprovedPlanCommand, applyReplyActions, canControlPlans, replyActionPrompt } from './aiReplyActions'
 import {
   actionsPrompt, AI_BUSINESS_CHANNELS, approvalVersion, approvedCall, checkUnchangedLocks,
   getApproval, setAiRecordLock, snapshotLockedRecords, validateApproval
 } from './aiActions'
 import type { ChatOptions, WebSearchUpdate } from '../shared/aiContracts'
-import { addTurnMaterial, ChatAttachments } from './aiTurn'
+import { addTurnMaterial, ChatAttachments, searchChatTurn } from './aiTurn'
 import { currentSearch, runWebSearch, saveSearchConfig, searchForTurn, setSearchProfile } from './aiWebSearch'
 import { PRIVACY_SETTINGS } from '../shared/types'
 import { APP_VERSION } from '../shared/version'
@@ -70,6 +73,8 @@ import {
 } from '../shared/plans'
 import {
   archiveCurrentChat,
+  CHAT_INPUT_CHARS,
+  CHAT_REPLY_TOKENS,
   deleteChatArchive,
   restoreChatArchive,
   selectChatHistory
@@ -112,7 +117,7 @@ import { DIET_IMAGE_MAX_BYTES, saveRecipe, saveBeacon } from '../shared/diet'
 import { buildPortfolioHistory } from '../shared/portfolioHistory'
 import { registerHealthIpc } from './healthIpc'
 import { normalizeHealth, normalizeWearable } from '../shared/health'
-import { sanitizeStateForBackup } from '../shared/backup'
+import { sanitizeImportedAiWork, sanitizeStateForBackup } from '../shared/backup'
 import {
   CON_KINDS,
   chatContextKey,
@@ -145,6 +150,8 @@ export interface IpcApi {
   broadcastState: () => void
   broadcastAuth: () => void
   lockForSystem: () => void
+  startAiWork: () => Promise<void>
+  stopAiWork: () => void
   onStateSaved: () => void
 }
 
@@ -391,9 +398,12 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     if (!session.username) pet.destroy()
   }
 
+  const aiWork = new AiWorkService({ store, ai, session: () => session, broadcast: broadcastState })
+
   const lockSession = (): void => {
     if (!session.username || session.locked) return
     session.locked = true
+    aiWork.onLock()
     chatAttachments.clear()
     stopHealthWork()
     petChat.cancel()
@@ -829,6 +839,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   })
 
   handle('auth:logout', async () => {
+    aiWork.interrupt()
     chatAttachments.clear()
     stopHealthWork()
     petChat.cancel()
@@ -1374,8 +1385,11 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           ? input.healthFollowUp : existing?.healthFollowUp,
         cancelledFrom: existing?.cancelledFrom,
         createdAt: existing?.createdAt || new Date().toISOString(),
-        archived: existing?.archived || false
+        archived: existing?.archived || false,
+        aiWork: existing?.aiWork
       }
+      if (input.aiWork === null) delete plan.aiWork
+      else if (input.aiWork !== undefined) plan.aiWork = authorizeAiWork(draft, plan, input.aiWork, requireAuth(session))
       const index = draft.plans.findIndex((item) => item.id === plan.id)
       if (index >= 0) draft.plans[index] = plan
       else draft.plans.push(plan)
@@ -1391,6 +1405,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       draft.checkins = draft.checkins.filter((item) => item.planId !== id)
       draft.notifications = draft.notifications.filter((item) => item.kind !== 'health' || item.planId !== id)
     })
+    aiWork.onPlanRemoved(id)
     broadcastState()
     return currentPublicState(store, session)
   })
@@ -1548,6 +1563,47 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
   handle('ai:diagnostics', () => {
     requireAuth(session)
     return ai.getDiagnostics()
+  })
+
+  handle('work:save-connection', async (_event, input: AiWorkConnectionInput) => {
+    await aiWork.saveConnection(input)
+    return currentPublicState(store, session)
+  })
+  handle('work:test-connection', async (_event, id: string) => {
+    await aiWork.testConnection(id)
+    return currentPublicState(store, session)
+  })
+  handle('work:remove-connection', async (_event, id: string) => {
+    await aiWork.removeConnection(id)
+    return currentPublicState(store, session)
+  })
+  handle('work:choose-path', async (_event, kind: 'executable' | 'workspace') => {
+    const username = requireAuth(session)
+    requireUnlocked(session)
+    if (kind !== 'workspace' && kind !== 'executable') throw new Error(t('AI 工作参数无效'))
+    const result = await dialog.showOpenDialog(kind === 'workspace' ? { properties: ['openDirectory'] } : {
+      properties: ['openFile'], filters: [{ name: t('Agent 程序'), extensions: ['exe', 'js', 'mjs', 'cjs'] }]
+    })
+    requireUnlocked(session)
+    if (session.username !== username) throw new Error(t('AI 工作授权已变更'))
+    return result.canceled ? undefined : result.filePaths[0]
+  })
+  handle('work:dispatch', async (_event, planId: string, date: string) => {
+    await aiWork.dispatch(planId, date)
+    return currentPublicState(store, session)
+  })
+  handle('work:adopt', async (_event, input: AiWorkAdoption) => {
+    await aiWork.adopt(input)
+    return currentPublicState(store, session)
+  })
+  handle('work:decide', async (_event, id: string, action: AiWorkDecision, note?: string) => {
+    await aiWork.decide(id, action, note)
+    return currentPublicState(store, session)
+  })
+  handle('work:show-artifact', async (_event, id: string, path: string) => {
+    const target = await aiWork.artifactTarget(id, path)
+    if ('url' in target) await shell.openExternal(target.url)
+    else shell.showItemInFolder(target.path)
   })
 
   approvedHandlers.set('ai:plan-occurrence', (_event, input: unknown) =>
@@ -1743,8 +1799,9 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       return { error: t("已有对话正在生成，请等待或停止后再试") }
     const username = requireAuth(session)
     requireUnlocked(session)
-    const text = cleanText(textRaw, 4000)
+    const text = typeof textRaw === 'string' ? textRaw.trim() : ''
     if (!text) return { error: t("请输入问题") }
+    if (text.length > CHAT_INPUT_CHARS) return { error: t('对话消息最多 4000 个字符') }
     const state = store.get()
     if (!state.settings.ai.apiKeyEnc) {
       return { error: t("请先在设置中配置 AI API Key") }
@@ -1797,14 +1854,15 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     const system = buildChatSystemMessage(ctx, con)
     const controls = { plans: canControlPlans(ctx.settings, con), motions: pet.motionCues() }
     const messages = [
-      { ...system, content: [system.content, replyActionPrompt(controls), actionsPrompt(state, con)].filter(Boolean).join('\n\n') },
+      { ...system, content: [system.content, t('优先完整回答核心问题。详细回复请分段，在输出预算内写完步骤和结论。'), replyActionPrompt(controls), actionsPrompt(state, con)].filter(Boolean).join('\n\n') },
       ...memoryMessages(store.get(), con),
       ...history
     ]
     void (async () => {
       try {
         const search = searchProfile
-          ? await runWebSearch(state.settings.ai, searchProfile, text, controller.signal)
+          ? await searchChatTurn(ai, state.settings, searchProfile, text,
+            history.slice(0, -1).filter((message) => message.role === 'user').map((message) => message.content), controller.signal)
           : undefined
         const stillActive = (): boolean => !controller.signal.aborted && session.username === username && !session.locked
         if (!stillActive()) throw new Error(t('对话已停止'))
@@ -1819,6 +1877,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
           {
             signal: controller.signal,
             kind: 'chat',
+            maxTokens: CHAT_REPLY_TOKENS,
             requestId,
             onReplace: (text) => {
               if (!event.sender.isDestroyed()) {
@@ -2135,6 +2194,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
       stopHealthWork()
       reports.clear()
       petChat.cancel(); pet.clearBubble()
+      aiWork.interrupt()
       const imported = data as unknown as Partial<AppState>
       const importedAi = imported.settings?.ai
       const importedSettings: Settings = {
@@ -2204,6 +2264,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
         chatArchives: (imported.chatArchives || []) as AppState['chatArchives'],
         aiMemories: imported.aiMemories || emptyMemories(),
         aiAutomation: imported.aiAutomation ? { locks: imported.aiAutomation.locks, proposals: [] } : undefined,
+        aiWork: sanitizeImportedAiWork(imported.aiWork),
         diet: imported.diet || { recipes: [], beacons: [], revisions: [] },
         health: normalizeHealth(imported.health),
         notifications: (imported.notifications ||
@@ -2284,6 +2345,7 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     try {
       for (const controller of memoryJobs.values()) controller.abort()
       for (const request of activeChats.values()) request.controller.abort()
+      aiWork.interrupt()
       stopHealthWork()
       reports.clear()
       petChat.cancel(); pet.clearBubble()
@@ -2312,5 +2374,8 @@ export function registerIpcHandlers(deps: IpcDeps): IpcApi {
     reports.discard(cleanText(token, 80))
   })
 
-  return { broadcastState, broadcastAuth, lockForSystem: lockSession, onStateSaved: () => petChat.settingsChanged() }
+  return {
+    broadcastState, broadcastAuth, lockForSystem: lockSession, onStateSaved: () => petChat.settingsChanged(),
+    startAiWork: () => aiWork.start(), stopAiWork: () => aiWork.stop()
+  }
 }

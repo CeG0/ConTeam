@@ -7,6 +7,8 @@ import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 import { weekdayLabels } from '@shared/i18n'
 import { Button, Field, Modal, Segmented, SelectInput, TextArea, TextInput } from '../components/ui'
+import type { AiWorkSpecInput } from '@shared/aiWork'
+import { AiWorkFields } from './AiWorkFields'
 
 const FREQUENCY_OPTIONS: Array<{ value: FrequencyType; label: string }> = [
   { value: 'once', get label() { return t("仅一次") } },
@@ -30,6 +32,8 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
   const [intervalDays, setIntervalDays] = useState(String(plan?.frequency.intervalDays || 2))
   const [priority, setPriority] = useState<PlanPriority>(plan?.priority || 'normal')
   const [healthFollowUp, setHealthFollowUp] = useState<Plan['healthFollowUp']>(plan?.healthFollowUp)
+  const [work, setWork] = useState<AiWorkSpecInput | null>(plan?.aiWork || null)
+  const [workAcknowledged, setWorkAcknowledged] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -46,6 +50,7 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
     if (!title.trim()) return setError(t("请填写计划标题"))
     if (!frequencyType) return setError(t("请选择执行频次"))
     if (endDate && endDate < startDate) return setError(t("结束日期不能早于开始日期"))
+    if (work && !workAcknowledged) return setError(t('请先确认 AI 工作派发与托管授权'))
     if (frequencyType === 'weekly' && weekdays.length === 0) return setError(t("请至少选择一个星期"))
     const frequency: PlanFrequency = { type: frequencyType }
     if (frequencyType === 'weekly') frequency.weekdays = weekdays
@@ -67,7 +72,8 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
         endDate: endDate || undefined,
         frequency,
         priority,
-        healthFollowUp: healthFollowUp || 'auto'
+        healthFollowUp: healthFollowUp || 'auto',
+        aiWork: work ? { ...work, outputFiles: work.outputFiles.map((path) => path.trim()).filter(Boolean) } : plan?.aiWork ? null : undefined
       })
       setState(next)
       showToast(plan ? t("计划已更新") : t("计划已创建"), 'success')
@@ -181,6 +187,10 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
             />
           </Field>
         ) : null}
+        <AiWorkFields value={work} acknowledged={workAcknowledged} onChange={(value) => {
+          setWork(value)
+          setWorkAcknowledged(false)
+        }} onAcknowledge={setWorkAcknowledged} />
         {error ? <div className="form-error">{localizeGeneratedText(error)}</div> : null}
         <p className="form-tip">
           {t("打卡时间默认为每天")}{state.settings.reminders.dailyCheckin}{t("，可在设置中修改。")}</p>

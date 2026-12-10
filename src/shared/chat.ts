@@ -3,6 +3,8 @@ import type { AppState, ChatArchive, ChatMessage, ConKind } from './types'
 
 export const CHAT_ARCHIVE_LIMIT = 20
 export const CHAT_MESSAGE_LIMIT = 200
+export const CHAT_INPUT_CHARS = 4000
+export const CHAT_REPLY_TOKENS = 4096
 
 function archiveId(): string {
   return `chat-archive-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`

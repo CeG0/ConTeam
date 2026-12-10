@@ -245,7 +245,7 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     await send('只做普通对话', 'economy', { webSearch: false })
     await invoke('pet:chat-send', '只问候', { webSearch: false })
     expect(vi.mocked(net.fetch).mock.calls.filter(([url]) => url === endpoint)).toHaveLength(before)
-    vi.mocked(net.fetch).mockResolvedValueOnce(found())
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('Default search terms')).mockResolvedValueOnce(found())
     expect((await invoke('pet:chat-send', '问候并联网', { webSearch: true })).ok).toBe(true)
     expect(store.get().petChat.at(-1)?.sources?.[0].url).toBe('https://example.test/news')
   })
@@ -279,15 +279,48 @@ describe('real IPC and service integration with a simulated AI transport', () =>
     vi.mocked(net.fetch).mockResolvedValueOnce(responses())
     await invoke('ai:test-web-search')
     vi.mocked(net.fetch).mockClear()
-    vi.mocked(net.fetch).mockResolvedValueOnce(responses())
+    vi.mocked(net.fetch).mockResolvedValueOnce(response('Default search terms')).mockResolvedValueOnce(responses())
     await send('仍然查公告', 'economy')
-    expect(vi.mocked(net.fetch).mock.calls[0][0]).toBe(openAiEndpoint)
-    expect(JSON.parse(vi.mocked(net.fetch).mock.calls[0][1]!.body as string)).toMatchObject({
-      input: '仍然查公告', tools: [{ type: 'web_search' }], tool_choice: 'required'
+    const nativeSearch = vi.mocked(net.fetch).mock.calls.find(([url]) => url === openAiEndpoint)
+    expect(nativeSearch).toBeDefined()
+    expect(JSON.parse(nativeSearch![1]!.body as string)).toMatchObject({
+      input: '仍然查公告', tools: [{ type: 'web_search', search_context_size: 'high' }], tool_choice: 'required'
     })
     expect(store.get().chat.at(-1)?.sources).toMatchObject([source])
     const prior = await invoke('ai:save-config', { baseUrl: glmBase, model: 'glm-test' })
     expect(prior.settings.ai.webSearch).toMatchObject({ protocol: 'glm', defaultOn: true, verifiedAt: expect.any(String) })
+  })
+
+  it('grounds a follow-up search in user history and preserves distinct sources in a long reply', async () => {
+    const { invoke, send, store } = setup()
+    const endpoint = 'https://search.example.test/research'
+    const found = (count: number, start = 0) => Response.json({
+      results: Array.from({ length: count }, (_, index) => ({
+        title: 'Filing ' + (index + start), url: 'https://example.test/filing/' + (index + start),
+        snippet: 'Issuer filing on 2026-12-01'
+      }))
+    })
+    await invoke('ai:save-config', { apiKey: 'chat-key', consent: true, dataScope: { history: true } })
+    await invoke('ai:save-web-search', { protocol: 'json-search', endpoint, defaultOn: true, useChatKey: false })
+    vi.mocked(net.fetch).mockResolvedValueOnce(found(1))
+    await invoke('ai:test-web-search')
+    await send('Check the Example Electric filing', 'economy', { webSearch: false })
+    const answer = 'A sourced answer. '.repeat(500).trim()
+    vi.mocked(net.fetch)
+      .mockResolvedValueOnce(response(JSON.stringify({ query: 'Example Electric latest filing', alternative: 'Example Electric exchange filings' })))
+      .mockResolvedValueOnce(found(2))
+      .mockResolvedValueOnce(found(18, 1))
+      .mockResolvedValueOnce(response(answer))
+    await send('What about the latest one?', 'economy')
+    const requests = vi.mocked(net.fetch).mock.calls.filter(([url]) => url === endpoint)
+    expect(requests.slice(-2).map(([, init]) => JSON.parse(init!.body as string).query)).toEqual([
+      'Example Electric latest filing', 'Example Electric exchange filings'
+    ])
+    expect(store.get().chat.at(-1)).toMatchObject({ content: answer, sources: expect.any(Array) })
+    expect(store.get().chat.at(-1)?.sources).toHaveLength(15)
+    const chat = JSON.parse(vi.mocked(net.fetch).mock.calls.at(-1)![1]!.body as string)
+    expect(chat.max_tokens).toBe(4096)
+    expect(chat.messages.at(-1).content).toContain('https://example.test/filing/14')
   })
 
   it('routes approved changes across finance, diet and health through their normal business handlers', async () => {
