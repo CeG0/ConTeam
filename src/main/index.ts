@@ -146,6 +146,7 @@ async function bootstrap(): Promise<void> {
   mainWindow.on('restore', () => pet.pushRuntime())
   createTray()
   scheduler.start()
+  await ipcApi.startAiWork()
 
   if (store.get().assets.length) {
     await store.mutate((draft) => {
@@ -232,6 +233,7 @@ if (!gotLock) {
     quitting = true
     setQuitting(true)
     scheduler?.stop()
+    ipcApi?.stopAiWork()
     pet?.destroy()
   })
 

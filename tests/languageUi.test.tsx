@@ -41,7 +41,7 @@ import type { SettingsTab } from '../src/renderer/src/lib/store'
 
 function setup(language: AppLanguage = 'zh-CN'): PublicState {
   const state = testState()
-  const value: PublicState = { ...state, username: 'ExampleUser', settings: testSettings({ language }), derived: buildDerived(state) }
+  const value: PublicState = { ...state, aiWork: undefined, username: 'ExampleUser', settings: testSettings({ language }), derived: buildDerived(state) }
   setLanguage(language)
   useApp.setState({ state: value, modal: null, toast: null })
   mock.api.app.version.mockResolvedValue('1.4.2')

@@ -330,6 +330,7 @@ export interface Plan {
   cancelledFrom?: string
   createdAt: string
   archived: boolean
+  aiWork?: import('./aiWork').AiWorkSpec
 }
 
 export interface PlanProgressEntry {
@@ -449,6 +450,7 @@ export interface AppState {
   notifications: AppNotification[]
   reminderLog: ReminderLogEntry[]
   aiAutomation?: import('./aiContracts').AiAutomationState
+  aiWork?: import('./aiWork').AiWorkState
 }
 
 export interface PersistedData extends AppState {
@@ -558,6 +560,7 @@ export interface PublicState {
   derived: DerivedSummary
   aiActions?: import('./aiContracts').PublicAiAction[]
   aiLocks?: string[]
+  aiWork?: import('./aiWork').PublicAiWorkState
 }
 
 export interface AuthStatus {
@@ -682,7 +685,7 @@ export interface AiUsage {
 
 export interface AiDiagnostic {
   at: string
-  kind: 'chat' | 'test' | 'analysis' | 'report'
+  kind: 'chat' | 'test' | 'analysis' | 'report' | 'work'
   requestId?: string
   model: string
   /** 只保留 origin + path，不含 query/key */
@@ -861,5 +864,6 @@ export interface PlanUpsertInput {
   endDate?: string
   frequency: PlanFrequency
   priority?: PlanPriority
+  aiWork?: import('./aiWork').AiWorkSpecInput | null
   healthFollowUp?: Plan['healthFollowUp'] | 'auto'
 }

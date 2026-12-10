@@ -62,6 +62,7 @@ function WebSearchForm({ ai }: { ai: PublicAiSettings }): React.ReactElement {
   return (
     <div className="settings-block">
       <h3>{t('联网搜索')}</h3>
+      <p className="field-hint">{t('开启后每轮使用选定的搜索接口。启用对话历史时，近期用户问题可用于整理公开检索词。')}</p>
       <div className="form-grid">
         <label className="field">
           <span>{t('搜索接口协议')}</span>

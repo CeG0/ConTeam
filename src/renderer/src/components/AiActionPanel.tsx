@@ -24,9 +24,9 @@ export function AiRecordLock({ recordKey }: { recordKey: string }): React.ReactE
     }
   }
   return (
-    <button type="button" className="ai-record-lock" aria-pressed={locked} aria-label={label} title={label}
+    <button type="button" className="icon-btn ai-record-lock" aria-pressed={locked} aria-label={label} title={label}
       disabled={busy} onClick={() => void toggle()}>
-      {locked ? <Lock size={14} /> : <LockOpen size={14} />}
+      {locked ? <Lock size={15} /> : <LockOpen size={15} />}
     </button>
   )
 }

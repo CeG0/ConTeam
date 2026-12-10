@@ -170,7 +170,8 @@ export class PetManager {
       false,
       false,
       last?.truncated,
-      !last
+      !last,
+      last?.sources?.length ? { sources: last.sources, searchedAt: last.searchedAt || '', context: '' } : undefined
     )
     this.window?.show()
     this.window?.focus()

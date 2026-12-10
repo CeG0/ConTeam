@@ -79,6 +79,7 @@ function findPlan(draft: AppState, title: string): Plan {
 function applyPlanCommand(draft: AppState, command: PlanCommand, referenceDate: string, seen: Set<string>, id?: string): string {
   const plan = id ? draft.plans.find((item) => item.id === id && !item.archived) : findPlan(draft, command.title)
   if (!plan) throw new Error(t('计划不存在'))
+  if (plan.aiWork && command.operation === '完成') throw new Error(t('请在计划 Con 验收该 AI 工作'))
   checkLockedRecords(draft, ['plan:' + plan.id])
   let date = command.date
   if (!date) {

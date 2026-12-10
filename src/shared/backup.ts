@@ -1,4 +1,14 @@
 import type { AppState } from './types'
+import type { AiWorkState } from './aiWork'
+
+export function sanitizeImportedAiWork(work?: AiWorkState): AiWorkState | undefined {
+  if (!work || typeof work !== 'object') return undefined
+  return {
+    connections: Array.isArray(work.connections) ? work.connections.filter(Boolean).map(({ secretEnc: _secret, verifiedAt: _verified, ...item }) => item) : [],
+    runs: Array.isArray(work.runs) ? work.runs.filter(Boolean).map((run) =>
+      ['queued', 'running', 'reviewing'].includes(run.status) ? { ...run, status: 'paused' } : run) : []
+  }
+}
 
 /** Reuse for portable backups and exports. */
 export function sanitizeStateForBackup(state: AppState): AppState {
@@ -13,6 +23,7 @@ export function sanitizeStateForBackup(state: AppState): AppState {
     }
   }
   if (copy.aiAutomation) copy.aiAutomation.proposals = []
+  copy.aiWork = sanitizeImportedAiWork(copy.aiWork)
   if (copy.settings?.wearable) {
     delete copy.settings.wearable.tokenEnc
     if (copy.settings.wearable.oura) {

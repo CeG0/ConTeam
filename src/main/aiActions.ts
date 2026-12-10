@@ -72,7 +72,8 @@ function assetInput(args: Args, state: AppState): unknown[] {
 function planInput(args: Args, state: AppState): unknown[] {
   const current = state.plans.find((item) => item.id === args.id)
   if (!current) required(args, ['title', 'kind', 'startDate', 'frequency'])
-  return [{ ...current, ...args }]
+  const { aiWork: _work, ...details } = current || {}
+  return [{ ...details, ...args }]
 }
 
 function dietInput(args: Args, state: AppState, kind: 'recipes' | 'beacons'): unknown[] {
@@ -259,6 +260,10 @@ export function canProposeAction(settings: Settings, source: ConKind, target: Co
 
 function authorized(state: AppState, con: ConKind, spec: Spec, name: string, args: Args): boolean {
   if (!canProposeAction(state.settings, con, spec.con)) return false
+  if ((name === 'plan.status' && args.status === 'done' || name === 'plan.record' && args.mode === 'complete') &&
+    state.plans.some((plan) => plan.id === args.planId && plan.aiWork)) return false
+  if (name === 'plan.occurrence' && args.operation === '完成' &&
+    state.plans.some((plan) => plan.id === args.id && plan.aiWork)) return false
   if (name.startsWith('transaction.') && !state.settings.ai.dataScope.transactions) return false
   if (name === 'health.record' && args.plan !== undefined && !canProposeAction(state.settings, con, 'plans')) return false
   return true

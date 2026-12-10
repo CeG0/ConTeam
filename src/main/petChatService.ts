@@ -6,12 +6,12 @@ import type { AiMessage, PromptContext } from '../shared/prompts'
 import { buildChatSystemMessage } from '../shared/prompts'
 import { applyReplyActions, canControlPlans, replyActionPrompt, type MotionCues, type ReplyActions } from './aiReplyActions'
 import { chatContextKey } from '../shared/memory'
-import { associatedPetCon, petName, PET_MESSAGE_LIMIT, PET_REPLY_LIMIT, PET_HISTORY_LIMIT } from '../shared/petChat'
+import { associatedPetCon, petName, PET_MESSAGE_LIMIT, PET_REPLY_LIMIT, PET_REPLY_TOKENS, PET_HISTORY_LIMIT } from '../shared/petChat'
 import { localDateKey } from '../shared/plans'
 import { t } from '../shared/i18n'
 import type { ChatAttachment } from '../shared/aiContracts'
-import { addTurnMaterial } from './aiTurn'
-import { runWebSearch, searchForTurn, type SearchResult } from './aiWebSearch'
+import { addTurnMaterial, searchChatTurn } from './aiTurn'
+import { searchForTurn, type SearchResult } from './aiWebSearch'
 import { actionsPrompt } from './aiActions'
 
 interface Deps {
@@ -78,6 +78,7 @@ export class PetChatService {
         { '0': name }
       ),
       t('只输出回复正文，无需再次添加名字前缀，界面会显示桌宠名称。'),
+      t('优先完整回答核心问题。详细回复请分段，在输出预算内写完步骤和结论。'),
       state.settings.pet.systemPrompt.trim() ||
         t('关心用户的日常、目标和心情，适度鼓励；默认使用短段落，避免冗长说教。')
     ]
@@ -163,11 +164,14 @@ export class PetChatService {
         { role: 'user' as const, content: text }
       ]
       this.deps.display(t('正在思考…'), true, false, false, true)
-      const search = profile ? await runWebSearch(state.settings.ai, profile, text, job.controller.signal) : undefined
+      const search = profile ? await searchChatTurn(this.deps.ai, state.settings, profile, text,
+        history.filter((message) => message.role === 'user').map((message) => message.content), job.controller.signal) : undefined
+      let incomplete = false
       const reply = (
         await this.deps.ai.complete(state.settings, addTurnMaterial(messages, search, attachment), {
           signal: job.controller.signal,
-          maxTokens: 800,
+          maxTokens: PET_REPLY_TOKENS,
+          onIncomplete: () => { incomplete = true },
           kind: 'chat',
           requestId: `pet-${job.id}`
         })
@@ -185,7 +189,7 @@ export class PetChatService {
       }
       if (!reply) throw new Error(t('AI 返回空内容，请重试'))
       let content = reply.slice(0, PET_REPLY_LIMIT)
-      let truncated = reply.length > PET_REPLY_LIMIT
+      let truncated = incomplete || reply.length > PET_REPLY_LIMIT
       let motion: string | undefined
       const now = new Date().toISOString()
       await this.deps.mutate((draft) => {

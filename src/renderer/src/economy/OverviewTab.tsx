@@ -327,7 +327,6 @@ function TransactionHistory(): React.ReactElement {
                   </div>
                   <span className={`tx-amount ${transaction.type}`}>
                     <PrivacyEye label={categoryLabel(transaction.category)} />
-                    <AiRecordLock recordKey={'transaction:' + transaction.id} />
                     {
                       <PrivateValue>
                         {({ money: fmMoney, percent: fmPercent }) =>
@@ -341,6 +340,7 @@ function TransactionHistory(): React.ReactElement {
                       </PrivateValue>
                     }
                   </span>
+                  <AiRecordLock recordKey={'transaction:' + transaction.id} />
                   <IconButton
                     title={t('删除')}
                     danger
