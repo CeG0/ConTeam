@@ -299,7 +299,7 @@ export function actionsPrompt(state: AppState, con: ConKind): string {
     'New asset: name, type, meta. New plan: title, kind, startDate, frequency. New recipe/beacon: name. New health record: kind, title, date.',
     'plan.kind = daily | long; frequency.type = once | daily | weekly | interval; weekday = 1..7; plan.status = pending | done | skipped | cancelled | postponed',
     'transaction.type = income | expense; amount = display currency',
-    'recipe.status = active | retired; beacon.status = active | invalid; health.kind = visit | exam | symptom | coverage',
+    'recipe.status = active | retired; beacon.status = active | invalid; health.kind = exam | symptom | coverage',
     t('已授权记录的标识'),
     JSON.stringify(identifiers)
   ].join('\n')

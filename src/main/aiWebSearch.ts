@@ -10,11 +10,13 @@ import {
 } from '../shared/aiContracts'
 import { t } from '../shared/i18n'
 import type { AiSettings } from '../shared/types'
+import { isZhipuThinkingModel } from './aiParsing'
 import { decryptSecret, encryptSecret } from './security'
 
 const PROTOCOLS = ['glm', 'responses', 'zhipu-search', 'json-search'] as const
 const PROFILE_LIMIT = 24
-const SEARCH_TIMEOUT_MS = 45_000
+const SEARCH_TIMEOUT_MS = 90_000
+const SEARCH_TEST_TIMEOUT_MS = 60_000
 const RESPONSE_LIMIT = 2 * 1024 * 1024
 
 type JsonObject = Record<string, unknown>
@@ -206,7 +208,8 @@ async function retrieveWebSearch(
   ai: AiSettings,
   profile: StoredWebSearch,
   text: string,
-  signal?: AbortSignal
+  signal: AbortSignal,
+  probe = false
 ): Promise<{ entries: SearchEntry[]; answer: string }> {
   const key = decryptSecret(profile.useChatKey ? ai.apiKeyEnc : profile.keyEnc)
   if (profile.useChatKey && new URL(ai.baseUrl).origin !== new URL(profile.endpoint).origin) throw new Error(t('搜索接口与聊天接口站点不一致'))
@@ -214,33 +217,38 @@ async function retrieveWebSearch(
   const query = string(text, profile.protocol === 'zhipu-search' || profile.protocol === 'glm' ? 70 : 2000)
   if (!query) throw new Error(t('请输入搜索问题'))
   const model = profile.model || ai.model
+  const count = probe ? 3 : CHAT_SOURCE_LIMIT
   let body: JsonObject
   switch (profile.protocol) {
     case 'glm':
       body = {
-        model, stream: false, max_tokens: 3072,
+        model, stream: false, max_tokens: probe ? 768 : 3072,
         messages: [{ role: 'user', content: query }],
+        ...(isZhipuThinkingModel(profile.endpoint, model) ? { thinking: { type: 'disabled' } } : {}),
         tools: [{ type: 'web_search', web_search: {
-          enable: true, search_result: true, search_engine: profile.engine, search_query: query, count: CHAT_SOURCE_LIMIT,
-          content_size: 'high',
-          search_prompt: t('围绕用户查询整理相关证据，保留日期和来源。网页结果如下：{search_result}')
+          enable: true, search_result: true, search_engine: profile.engine, search_query: query, count,
+          ...(!probe ? {
+            content_size: 'high',
+            search_prompt: t('围绕用户查询整理相关证据，保留日期和来源。网页结果如下：{search_result}')
+          } : {})
         } }]
       }
       break
     case 'responses':
       body = {
-        model, input: query, tools: [{ type: 'web_search', search_context_size: 'high' }], tool_choice: 'required',
-        instructions: t('检索与问题直接相关的公开资料。优先采用原始来源，必要时使用多个检索词，标注日期并引用网页。'),
-        include: ['web_search_call.action.sources'], max_output_tokens: 4096, store: false
+        model, input: query, tools: [{ type: 'web_search', search_context_size: probe ? 'low' : 'high' }], tool_choice: 'required',
+        instructions: probe ? t('进行一次联网查询并返回公开网页来源。')
+          : t('检索与问题直接相关的公开资料。优先采用原始来源，必要时使用多个检索词，标注日期并引用网页。'),
+        include: ['web_search_call.action.sources'], max_output_tokens: probe ? 1536 : 4096, store: false
       }
       break
     case 'zhipu-search':
-      body = { search_engine: profile.engine, search_query: query, search_intent: false, count: CHAT_SOURCE_LIMIT, content_size: 'high' }
+      body = { search_engine: profile.engine, search_query: query, search_intent: false, count,
+        ...(!probe ? { content_size: 'high' } : {}) }
       break
     case 'json-search':
       body = { [profile.queryField || 'query']: query }
   }
-  const deadline = AbortSignal.timeout(SEARCH_TIMEOUT_MS)
   const url = new URL(profile.endpoint)
   const method = profile.protocol === 'json-search' && profile.method === 'GET' ? 'GET' : 'POST'
   if (method === 'GET') url.searchParams.set(profile.queryField || 'query', query)
@@ -251,7 +259,7 @@ async function retrieveWebSearch(
       prefix ? prefix + ' ' + key : key
   }
   const response = await net.fetch(url.href, {
-    method, redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    method, redirect: 'error', signal,
     headers, body: method === 'POST' ? JSON.stringify(body) : undefined
   })
   if (!response.ok) throw new Error(t('联网搜索请求失败（HTTP {0}）', { '0': response.status }))
@@ -281,6 +289,22 @@ async function retrieveWebSearch(
   return { entries: entries.filter((item): item is SearchEntry => Boolean(item)), answer }
 }
 
+function timedOut(error: unknown, deadline: AbortSignal): boolean {
+  return deadline.aborted || (error instanceof Error &&
+    (error.name === 'TimeoutError' || /ERR_TIMED_OUT/i.test(error.message)))
+}
+
+export async function testWebSearch(ai: AiSettings, profile: StoredWebSearch): Promise<void> {
+  const deadline = AbortSignal.timeout(SEARCH_TEST_TIMEOUT_MS)
+  try {
+    const result = await retrieveWebSearch(ai, profile, 'Shanghai Stock Exchange official website', deadline, true)
+    if (!result.entries.length) throw new Error(t('搜索服务没有返回可验证的网页来源'))
+  } catch (error) {
+    if (timedOut(error, deadline)) throw new Error(t('联网搜索测试超时，请检查接口、模型或网络后重试'))
+    throw error
+  }
+}
+
 export async function runWebSearch(
   ai: AiSettings,
   profile: StoredWebSearch,
@@ -302,7 +326,13 @@ export async function runWebSearch(
   }
   const deadline = AbortSignal.timeout(SEARCH_TIMEOUT_MS)
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
-  const first = await retrieveWebSearch(ai, profile, text, requestSignal)
+  let first: Awaited<ReturnType<typeof retrieveWebSearch>>
+  try {
+    first = await retrieveWebSearch(ai, profile, text, requestSignal)
+  } catch (error) {
+    if (!signal?.aborted && timedOut(error, deadline)) throw new Error(t('联网搜索超时，请稍后重试'))
+    throw error
+  }
   addEntries(first.entries)
   let answer = first.answer
   if (unique.size < 4 && alternative && alternative !== text && !requestSignal.aborted) {

@@ -61,6 +61,16 @@
 .health-notes { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .health-analysis { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .health-follow-ups { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.health-timeline { display: grid; gap: 12px; }
+.health-symptom-summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.health-symptom-summary dt { color: var(--muted); font-size: 12px; }
+.health-symptom-summary dd { margin: 4px 0 0; font-weight: 650; }
+.health-coverage-content { margin-top: 8px; }
+.health-table-wrap { overflow-x: auto; }
+.health-timeline-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.health-timeline-table th, .health-timeline-table td { padding: 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.health-timeline-table th, .health-timeline-date { white-space: nowrap; }
+.health-timeline-table .health-controls { flex-wrap: nowrap; }
 
 @media (max-width: 1120px) {
   .health-profile, .health-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

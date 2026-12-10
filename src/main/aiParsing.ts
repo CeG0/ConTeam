@@ -387,6 +387,11 @@ export function isZhipuThinkingModel(baseUrl: string, model: string): boolean {
   )
 }
 
+export function usesOpenAiReasoningBudget(baseUrl: string, model: string): boolean {
+  return /^https:\/\/api\.openai\.com(?:\/|$)/i.test(baseUrl) &&
+    /^(?:gpt-[56]|o[1-9])(?:[.-]|$)/i.test(model.trim())
+}
+
 export function buildChatPayload(
   settings: { ai: { model: string; temperature: number; thinkingMode?: 'auto' | 'disabled' } },
   messages: ChatMessageLike[],
@@ -396,9 +401,14 @@ export function buildChatPayload(
   const payload: Record<string, unknown> = {
     model: settings.ai.model,
     messages,
-    temperature: settings.ai.temperature,
-    max_tokens: options.maxTokens ?? 900,
     stream: options.stream
+  }
+  const maxTokens = options.maxTokens ?? 900
+  if (usesOpenAiReasoningBudget(baseUrl, settings.ai.model)) {
+    payload.max_completion_tokens = maxTokens
+  } else {
+    payload.temperature = settings.ai.temperature
+    payload.max_tokens = maxTokens
   }
   const mode = settings.ai.thinkingMode || 'disabled'
   const disableThinking = options.disableThinking ?? mode !== 'auto'

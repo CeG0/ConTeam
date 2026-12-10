@@ -9,6 +9,7 @@ import {
   extractReply,
   isIncompleteReply,
   isZhipuThinkingModel,
+  usesOpenAiReasoningBudget,
   providerErrorFromObject,
   readSseResponse,
   type AiReply,
@@ -216,8 +217,10 @@ export function effectiveMaxTokens(
   disableThinking = false
 ): number {
   const base = requested ?? 900
+  const fullAnswer = kind === 'chat' || kind === 'analysis'
+  if (fullAnswer && usesOpenAiReasoningBudget(settings.ai.baseUrl, settings.ai.model)) return Math.max(base, 4096)
   if (
-    kind === 'chat' &&
+    fullAnswer &&
     !disableThinking &&
     isZhipuThinkingModel(settings.ai.baseUrl, settings.ai.model) &&
     (settings.ai.thinkingMode || 'disabled') === 'auto'
@@ -581,9 +584,12 @@ export class AiService {
       }
       return { reply, attempt }
     } catch (error) {
+      const failure = linked.signal.aborted
+        ? new AiRequestError(options.signal?.aborted ? t("已取消请求") : t("AI 请求超时或已取消"))
+        : error
       if (!attempt) {
-        const status = error instanceof AiRequestError ? error.status : undefined
-        if (!(error as Error).name?.includes('Abort')) {
+        const status = failure instanceof AiRequestError ? failure.status : undefined
+        if (!options.signal?.aborted) {
           this.recordDiagnostic(
             this.makeDiagnostic({
               kind,
@@ -597,12 +603,12 @@ export class AiService {
               streamMode: false,
               maxTokens,
               status,
-              error: (error as Error).message
+              error: (failure as Error).message
             })
           )
         }
       }
-      throw error
+      throw failure
     } finally {
       linked.cleanup()
     }

@@ -1,6 +1,7 @@
-import { healthValues, redactHealthText } from './health'
+import { currentSymptomStatus, healthValues, redactHealthText, symptomPeriod } from './health'
 import type { HealthRecord, HealthState } from './healthTypes'
 import { t } from './i18n'
+import { localDateKey } from './plans'
 import type { AiMessage } from './prompts'
 
 export function healthAdvisorRole(): string {
@@ -17,13 +18,35 @@ function recordContext(record: HealthRecord, maxNotes: number): object {
   }
 }
 
-export function healthContext(health: HealthState): object {
+export function symptomContext(record: HealthRecord, today: string, maxEntries = 20, maxText = 600): object {
+  const timeline = record.timeline || []
+  const current = currentSymptomStatus(record)
+  return {
+    ...recordContext(record, maxText),
+    period: symptomPeriod(record, today),
+    resolved: Boolean(record.resolvedOn),
+    currentStatus: current ? redactHealthText(current.description).slice(0, maxText) : undefined,
+    timeline: timeline.slice(-maxEntries).map((entry) => ({
+      date: entry.date,
+      kind: entry.kind,
+      description: redactHealthText(entry.description).slice(0, maxText),
+      ...(entry.kind === 'treatment' ? {
+        title: redactHealthText(entry.title),
+        method: entry.method,
+        details: redactHealthText(entry.details).slice(0, maxText)
+      } : {})
+    }))
+  }
+}
+
+export function healthContext(health: HealthState, today = localDateKey()): object {
   const records = [...health.records].sort((a, b) => b.date.localeCompare(a.date))
   return {
     profile: health.profile,
     days: [...health.days].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 14)
       .map((day) => ({ date: day.date, values: healthValues(day) })),
-    records: records.filter(({ kind }) => kind !== 'coverage').slice(0, 14).map((record) => recordContext(record, 1200)),
+    records: records.filter(({ kind }) => kind !== 'coverage').slice(0, 14).map((record) =>
+      record.kind === 'symptom' ? symptomContext(record, today, 4, 600) : recordContext(record, 1200)),
     coverage: records.filter(({ kind }) => kind === 'coverage').slice(0, 6).map((record) => recordContext(record, 1200))
   }
 }

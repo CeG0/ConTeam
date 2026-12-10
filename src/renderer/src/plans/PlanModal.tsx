@@ -134,7 +134,7 @@ export function PlanModal({ plan, onClose }: { plan?: Plan; onClose: () => void 
         <Field label={t('完成后提醒添加健康记录')}>
           <SelectInput value={healthFollowUp || ''} onChange={(value) => setHealthFollowUp((value || undefined) as Plan['healthFollowUp'])}>
             <option value="">{t('按计划标题自动识别')}</option>
-            <option value="visit">{t('就医记录')}</option>
+            <option value="visit">{t('身体异常与就医处置')}</option>
             <option value="exam">{t('体检记录')}</option>
             <option value="none">{t('关闭健康提醒')}</option>
           </SelectInput>

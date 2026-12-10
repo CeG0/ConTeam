@@ -48,7 +48,7 @@ export function PetApp(): React.ReactElement {
     setLanguage(value.language)
     document.documentElement.lang = value.language
     setRuntime(value)
-    setBubble(value.locked || !value.loggedIn || pointer.current.dragged ? null : value.bubble)
+    setBubble(value.locked || !value.loggedIn || (pointer.current.dragged && value.bubble?.kind !== 'chat') ? null : value.bubble)
   }
   useEffect(() => {
     let alive = true,
@@ -67,7 +67,8 @@ export function PetApp(): React.ReactElement {
       if (alive) apply(value)
     })
     const offBubble = api.events.onPetBubble((value) => {
-      if (alive && !runtimeRef.current?.locked && !pointer.current.dragged) setBubble(value.bubble)
+      if (alive && !runtimeRef.current?.locked &&
+          (!pointer.current.dragged || !value.bubble || value.bubble.kind === 'chat')) setBubble(value.bubble)
     })
     return () => {
       alive = false
@@ -433,7 +434,7 @@ export function PetApp(): React.ReactElement {
               pointer.current.moved = true
               if (!runtime.settings.lockPosition) {
                 pointer.current.dragged = true
-                dismissBubble()
+                if (bubble?.kind !== 'chat') dismissBubble()
                 setDragging(true)
                 void api.pet.dragStart()
               }

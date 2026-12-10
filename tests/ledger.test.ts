@@ -5,6 +5,7 @@ import {
   removeTransaction
 } from '../src/shared/ledger'
 import { migratePersistedData } from '../src/main/migrations'
+import { SCHEMA_VERSION } from '../src/main/defaults'
 import type { Asset, Transaction } from '../src/shared/types'
 import { testState } from './fixtures'
 
@@ -100,7 +101,7 @@ describe('linked savings transactions', () => {
     const migrated = migratePersistedData({ ...state, schemaVersion: 2 })
     expect(migrated.data.assets?.[0].amountCNY).toBe(1000)
     expect(migrated.data.transactions?.[0].accountId).toBeUndefined()
-    expect(migrated.data.schemaVersion).toBe(7)
+    expect(migrated.data.schemaVersion).toBe(SCHEMA_VERSION)
     expect(migrated.data.diet?.recipes).toEqual([])
   })
 })

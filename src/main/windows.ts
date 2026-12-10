@@ -1,10 +1,12 @@
-import { BrowserWindow } from 'electron'
-import { join } from 'node:path'
-import { resourcePath } from './paths'
+import { app, BrowserWindow } from 'electron'
+import { existsSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import { buildPath, resourcePath } from './paths'
 import type { NavigatePayload } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 let quitting = false
+export const WINDOWS_APP_ID = 'com.conteam.desktop'
 
 export function setQuitting(value: boolean): void {
   quitting = value
@@ -30,6 +32,8 @@ export function getMainWindow(): BrowserWindow | null {
 export function createMainWindow(): BrowserWindow {
   if (mainWindow && !mainWindow.isDestroyed()) return mainWindow
 
+  const ico = buildPath('icon.ico')
+  const icon = process.platform === 'win32' && existsSync(ico) ? ico : resourcePath('app-icon.png')
   const window = new BrowserWindow({
     width: 1280,
     height: 840,
@@ -38,7 +42,7 @@ export function createMainWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#f5f6fa',
     title: 'ConTeam',
-    icon: resourcePath('app-icon.png'),
+    icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -48,6 +52,16 @@ export function createMainWindow(): BrowserWindow {
     }
   })
 
+  if (process.platform === 'win32') {
+    const portable = process.env.PORTABLE_EXECUTABLE_FILE
+    const executable = portable && isAbsolute(portable) && existsSync(portable) ? portable : process.execPath
+    window.setAppDetails({
+      appId: WINDOWS_APP_ID,
+      appIconPath: app.isPackaged ? executable : icon,
+      relaunchCommand: app.isPackaged ? '"' + executable + '"' : undefined,
+      relaunchDisplayName: 'ConTeam'
+    })
+  }
   window.setMenuBarVisibility(false)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
