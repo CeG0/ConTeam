@@ -165,7 +165,6 @@ export function AssetTable(): React.ReactElement {
                         <td className="align-right">
                           <div className="asset-amount">
                             <PrivacyEye label={asset.name} />
-                            <AiRecordLock recordKey={'asset:' + asset.id} />
                             {
                               <PrivateValue>
                                 {({ money: fmMoney, percent: fmPercent }) =>
@@ -236,6 +235,7 @@ export function AssetTable(): React.ReactElement {
                                 {t('打开平台')}
                               </Button>
                             ) : null}
+                            <AiRecordLock recordKey={'asset:' + asset.id} />
                             <IconButton
                               title={t('编辑')}
                               onClick={() => openModal({ kind: 'asset', asset })}

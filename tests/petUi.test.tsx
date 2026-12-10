@@ -57,6 +57,7 @@ function setup(language: AppLanguage = 'zh-CN'): PublicState {
   state.settings.pet.customImage = 'pet-one.gif'
   const value: PublicState = {
     ...state,
+    aiWork: undefined,
     username: 'User',
     settings: state.settings as any,
     derived: buildDerived(state)

@@ -14,6 +14,7 @@ import { PetApp } from './pet/PetApp'
 import { AssetModal } from './economy/AssetModal'
 import { TransactionModal } from './economy/TransactionModal'
 import { PlanModal } from './plans/PlanModal'
+import { AiWorkModal } from './plans/AiWorkModal'
 import { SettingsModal } from './settings/SettingsModal'
 import { Button, Modal, ToastHost } from './components/ui'
 import { setMoneyHidden } from './lib/format'
@@ -81,6 +82,9 @@ function ModalHost(): React.ReactElement | null {
   }
   if (modal.kind === 'plan') {
     return <PlanModal plan={modal.plan} onClose={closeModal} />
+  }
+  if (modal.kind === 'ai-work') {
+    return <AiWorkModal key={modal.planId + '|' + modal.date} planId={modal.planId} date={modal.date} onClose={closeModal} />
   }
   if (modal.kind === 'settings') {
     return <SettingsModal initialTab={modal.tab} onClose={closeModal} />

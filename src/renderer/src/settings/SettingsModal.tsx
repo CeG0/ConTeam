@@ -8,6 +8,7 @@ import { PetMotionSettings } from './PetMotionSettings'
 import { PetEdgeSettings } from './PetEdgeSettings'
 import { WearableSettings } from './WearableSettings'
 import { WebSearchSettings } from './WebSearchSettings'
+import { AiWorkSettings } from './AiWorkSettings'
 import { DirectPlanActionsSetting } from '../components/AiActionPanel'
 import { LANGUAGES, type AppLanguage } from '@shared/i18n'
 import React, { useEffect, useState, useRef } from 'react'
@@ -60,6 +61,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
   { id: 'language', get label() { return t("语言与地区") }, icon: <Info size={16} /> },
   { id: 'account', get label() { return t("账户") }, icon: <UserRound size={16} /> },
   { id: 'ai', get label() { return t("AI 接口") }, icon: <Sparkles size={16} /> },
+  { id: 'ai-work', get label() { return t('AI 工作') }, icon: <Sparkles size={16} /> },
   { id: 'privacy', get label() { return t("隐私与数据") }, icon: <ShieldCheck size={16} /> },
   { id: 'currency', get label() { return t("货币与汇率") }, icon: <Coins size={16} /> },
   { id: 'pet', get label() { return t("桌宠") }, icon: <Cat size={16} /> },
@@ -152,6 +154,7 @@ export function SettingsModal({
             />
           ) : null}
           {tab === 'ai' ? <AiTab /> : null}
+          {tab === 'ai-work' ? <AiWorkSettings /> : null}
           {tab === 'privacy' ? (
             <PrivacyTab patch={patch} showToast={showToast} />
           ) : null}

@@ -182,9 +182,9 @@ export function PetApp(): React.ReactElement {
     }
   }
   const submit = async (): Promise<void> => {
-    if (busy || sending.current) return
+    if (busy || sending.current || tools.choosing) return
     const original = draftRef.current,
-      text = original.trim()
+      text = original.trim() || (tools.attachment ? t('请阅读并概述这个文本附件。') : '')
     if (!text) return setError(t('请输入聊天内容'))
     if (text.length > PET_MESSAGE_LIMIT) return setError(t('桌宠消息最多 1000 个字符'))
     const token = ++request.current
@@ -192,7 +192,7 @@ export function PetApp(): React.ReactElement {
     setSubmitting(true)
     setError('')
     setConfirmClear(false)
-    const options = tools.take()
+    const { options, restore } = tools.take()
     setDraft('')
     const version = draftVersion.current
     let accepted = false
@@ -206,7 +206,10 @@ export function PetApp(): React.ReactElement {
       if (request.current === token) setError(errorText(e))
     } finally {
       if (request.current === token) {
-        if (!accepted && draftVersion.current === version) setDraft(original)
+        if (!accepted) {
+          if (draftVersion.current === version) setDraft(original)
+          restore()
+        }
         sending.current = false
         setSubmitting(false)
       }
@@ -297,7 +300,7 @@ export function PetApp(): React.ReactElement {
             {chatHidden ? t('AI 内容已隐藏') : chat && !visible.error ? `${name}：${text}` : text}
           </p>
           {visible.truncated ? (
-            <small>{t('回复过长，已截取显示；可以让桌宠继续说明。')}</small>
+            <small>{t('服务返回的回复可能不完整。你可以要求继续。')}</small>
           ) : null}
           {chat ? (
             <>
@@ -328,7 +331,7 @@ export function PetApp(): React.ReactElement {
                     {t('停止生成')}
                   </button>
                 ) : (
-                  <button type="button" disabled={!draft.trim()} onClick={() => void submit()}>
+                  <button type="button" disabled={tools.choosing || (!draft.trim() && !tools.attachment)} onClick={() => void submit()}>
                     <Send size={12} />
                     {t('发送')}
                   </button>

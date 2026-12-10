@@ -102,6 +102,16 @@ const api: ConTeamApi = {
     save: (token) => ipcRenderer.invoke('report:save', token),
     discard: (token) => ipcRenderer.invoke('report:discard', token)
   },
+  aiWork: {
+    saveConnection: (input) => ipcRenderer.invoke('work:save-connection', input),
+    testConnection: (id) => ipcRenderer.invoke('work:test-connection', id),
+    removeConnection: (id) => ipcRenderer.invoke('work:remove-connection', id),
+    choosePath: (kind) => ipcRenderer.invoke('work:choose-path', kind),
+    dispatch: (planId, date) => ipcRenderer.invoke('work:dispatch', planId, date),
+    adopt: (input) => ipcRenderer.invoke('work:adopt', input),
+    decide: (id, action, note) => ipcRenderer.invoke('work:decide', id, action, note),
+    showArtifact: (id, path) => ipcRenderer.invoke('work:show-artifact', id, path)
+  },
   ai: {
     saveConfig: (update) => ipcRenderer.invoke('ai:save-config', update),
     test: () => ipcRenderer.invoke('ai:test'),

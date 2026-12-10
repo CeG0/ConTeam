@@ -1,68 +1,46 @@
-# ConTeam · Consultant Team V1.5.0
+# ConTeam · Consultant Team V1.5.1
 
 ConTeam 是一款面向 Windows 的本地桌面应用，包含经济、计划、饮食与健康四个 Con。可自定义的桌宠负责记账与计划提醒。数据默认保存在本机，AI 功能使用用户配置的 OpenAI 兼容接口。
 
-当前版本 **1.5.0** 支持四个 Con 的 AI 业务操作、写入审批和记录锁。主界面与桌宠对话支持按轮联网搜索、文本附件和下一条草稿。小眼睛隐藏选择保存在本机。 [AI 控制流程与验收](docs/V1.5.0-AI操作规则.md)
+[下载 Windows x64 便携版](https://github.com/CeG0/ConTeam/releases/tag/v1.5.1) · [版本记录](CHANGELOG.md)
 
----
+## V1.5.1 的 AI 工作
+
+计划 Con 可以按你指定的时间派发工作给外部 Agent。ConTeam 可以获授权审阅交付、在同一会话中追问，并在需要你决策的节点停下。你核对结果后点击「验收通过并完成计划」，应用才会登记本次 AI 工作的完成记录。
+
+1. 在「设置 → AI 工作」新建连接，选择工具和授权工作目录，再点「保存并测试 Agent」。测试会检查派发和原会话续接。
+2. 编辑计划时勾选「设为 AI 工作」，填写任务说明、验收标准和所需成果。使用计划的执行日期或重复频次安排派发时间，也可以在 AI 工作面板立即派发或导入现有交付。
+3. 按需勾选最高托管权限，填写推进方向、确认节点、执行轮数和运行时限。用量数据取决于工具和审阅模型的回执，ConTeam 在每轮之间检查预算。达到额度或需要确认时会停下后续派发。
+4. 在计划 Con 的「AI 工作」查看原会话、交付回执和能够打开的成果，暂停、取消、确认下一步或验收。导入时提供原会话 ID，可以在授权托管后继续该会话。
+
+| 工具 | 接入方式 | 官方文档 |
+| --- | --- | --- |
+| Codex | 本机 App Server，可为指定工作目录授权写入 | [Codex App Server](https://learn.chatgpt.com/docs/app-server) |
+| Claude Code | 本机 CLI，使用受限工具配置 | [Claude Code CLI](https://code.claude.com/docs/en/cli-reference) |
+| GitHub Copilot | 本机 CLI，开放文件查看与检索工具 | [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) |
+| Google Antigravity | 本机 CLI，使用工具的申请确认机制 | [Antigravity CLI](https://antigravity.google/docs/cli/headless/) |
+| Gemini CLI | 本机 CLI，使用计划模式 | [Gemini CLI](https://geminicli.com/docs/cli/headless/) |
+| WorkBuddy | 云端任务和 ACP 会话，需要具备 `user.task.invokable` 与 `user.task.readable` 的已授权访问令牌 | [WorkBuddy Open API](https://open.workbuddy.cn/docs/openapi) |
+
+本机工具由用户安装并登录。连接可选择原生 `.exe`，也可配置 CLI 的 JavaScript 入口与 Node.js 可执行文件。WorkBuddy 应用密钥由其授权服务保管。
+
+ConTeam 在已登录并运行时派发，可关闭主窗口保留托盘。锁屏派发由每个计划单独授权。休眠、关机或退出期间错过的派发，会在恢复运行后按所选规则补发、跳过或等待确认。
+
+### 本版同时修复
+
+- **经济 Con**把 AI 写入锁移到编辑等操作旁，使用与编辑按钮相同的图标样式，小眼睛仍可单独控制金额显示。四个 Con 的 AI 操作和写入审批可继续使用。 [AI 操作规则](docs/V1.5.0-AI操作规则.md)
+- **对话**提高常规与桌宠的回复预算，保留更长的桌宠交付。服务商截断时显示已返回的正文和继续提示。支持直接发送文本附件，以及在当前回复生成期间编辑下一条草稿。
+- **联网**每轮使用用户选定的服务。启用聊天历史时可用近期问题整理检索词，来源合并去重后最多展示 15 条。主界面与桌宠都可按轮切换联网。
 
 ## 界面
 
-以下截图来自此前版本；最新桌宠入口与操作见 [V1.4.4 需求与验收](docs/V1.4.4-需求与验收.md)，金额、类别、图表和计划统计操作见 [V1.4.3 需求与验收](docs/V1.4.3-需求与验收.md)。
+以下两张截图展示计划和经济 Con 的基础界面，使用此前版本的演示数据。
 
-| 首次注册 / 登录 | 经济Con · 概览与 AI |
+| 计划 Con | 经济 Con |
 | --- | --- |
-| ![登录](docs/screenshots/login.png) | ![经济Con](docs/screenshots/economy.png) |
-
-| 波动分析 | 实时明细 |
-| --- | --- |
-| ![波动分析](docs/screenshots/charts.png) | ![实时明细](docs/screenshots/details.png) |
-
-| 计划Con | 计划记录（总结/延期原因） |
-| --- | --- |
-| ![计划Con](docs/screenshots/plans.png) | ![计划记录](docs/screenshots/plan-history.png) |
-
-| AI 模型列表 | 储蓄参考利率 |
-| --- | --- |
-| ![AI 模型列表](docs/screenshots/ai-models.png) | ![储蓄参考利率](docs/screenshots/savings-rate.png) |
-
-| 场外基金 | 桌宠形象 |
-| --- | --- |
-| ![场外基金](docs/screenshots/fund.png) | ![桌宠形象](docs/screenshots/pet-variants.png) |
-
-| 桌宠气泡 | PDF 报表 |
-| --- | --- |
-| ![桌宠](docs/screenshots/pet.png) | ![PDF 报表](docs/screenshots/report.png) |
-
-| 应用锁 | 隐私与 AI 数据范围 |
-| --- | --- |
-| ![应用锁](docs/screenshots/lock.png) | ![隐私](docs/screenshots/privacy.png) |
-
-| 通知中心 |
-| --- |
-| ![通知](docs/screenshots/notifications.png) |
-
-> 截图为开发测试数据；桌宠窗口实际背景透明，截图中白色为调试截图的合成底色。
-
----
+| ![计划 Con](docs/screenshots/plans.png) | ![经济 Con](docs/screenshots/economy.png) |
 
 ## 功能
-
-### V1.4.4 新增操作
-
-- 桌宠形象支持 GIF、动画 WebP、APNG，保留动图原始字节；图片不超过 10 MB，保留原图的格式宽高各不超过 2048 像素。静态 PNG/JPEG 沿用压缩保存，最长边不超过 512 像素。
-- 设置 → 桌宠可保存名称（最多 24 字符）和角色提示词（最多 4000 字符），并预览已保存的 AI 发送内容。留空使用内置名称和默认角色。
-- 右键桌宠 → 气泡中的「AI 对话」，输入后以「桌宠名称：回复」显示；支持停止、关闭及确认后清空桌宠记录。「更多操作」保留原有模式、位置、大小等菜单。
-- 复用已有 AI 接口、模型与数据同意设置，默认不读取业务数据；可主动开启按当前 Con 权限读取。桌宠记录独立保存最近 60 条消息，开启聊天历史时仅发送最近 12 条兼容记录，不读取其他 Con 的原始聊天或长期摘要。
-- 升级为 schema 6，首次迁移前自动备份；升级前请另行导出 JSON。自定义桌宠图片仍在本机 pets 目录，JSON 不嵌入图片文件，换机请复制该目录或重新上传形象。
-
-### V1.4.3 新增操作
-
-- 经济 Con 的资产行、总资产、资产变化、今日收支、快照、图表及 AI 区域新增小眼睛，独立切换当前区域的显示；切换页面、锁定或改变全局隐藏设置后回到全局状态，局部选择不写入数据。
-- 记账类别及储蓄类型的「其他（自定义输入）」展开名称输入，最多 30 字符。记账类别保存后可复用；收支分类在波动分析中按自定义名称分别汇总，储蓄类型分布在实时明细中查看。原「其他」历史记录保留。
-- 波动分析支持折线、点线、柱状；分类资产可用区间末次快照的饼图，收支分类支持柱状/饼图。各图只提供适合其数据的类型，7/30/90 天按自然日期筛选。
-- 计划 Con 的待完成、长期计划进度、近 7 天完成可点击展开。完成历史可选起止日期、按日/月/年及原计划日/实际完成日，支持自使用以来的现存完整数据；长期进度不再限制为前 2,000 天。
-- V1.4.3 引入的四种语言支持继续保留；V1.4.4 数据结构升级为 schema 6，升级前仍建议导出 JSON 备份。
 
 ### 经济Con
 - **资产概况表**：储蓄、不动产、理财三类资产；可增删改、自定义名称与金额。
@@ -185,7 +163,7 @@ Electron 主进程通过 HTTPS 拉取、校验并按自然日合并设备读数�
 
 ## 开发
 
-环境：Windows 10/11，Node.js **≥ 22.12**（本次构建使用 24.22.3）。
+开发环境使用 Windows 10/11 和 Node.js **≥ 22.12**，本次构建使用 Node.js 24.23.0。
 
 ```bash
 npm ci               # 使用锁文件和 .npmrc 中的 npmmirror 镜像
@@ -194,7 +172,7 @@ npm run typecheck    # 主进程/渲染层 TypeScript 检查
 npm test             # Vitest 单元测试
 npm run i18n:check   # 检查四种语言资源与界面覆盖
 npm run build        # 检查语言资源并构建 out/
-npm run dist         # 构建并打出 release/ConTeam-1.5.0-portable.exe
+npm run dist         # 构建并打出 release/ConTeam-1.5.1-portable.exe
 ```
 
 图标生成（一般无需重复执行）：
@@ -225,7 +203,7 @@ npm run mock-ai      # http://127.0.0.1:8787/api/paas/v4 · 模型 mock-conteam 
 `npm run dist` 使用 electron-builder 生成 **单文件 portable exe**：
 
 ```
-release/ConTeam-1.5.0-portable.exe
+release/ConTeam-1.5.1-portable.exe
 ```
 
 - 目标：Windows x64 portable，无安装过程；首次启动会自解压到临时目录，启动略慢。
@@ -253,7 +231,8 @@ release/ConTeam-1.5.0-portable.exe
 ```
 
 - 密码与密保答案只保存 scrypt 加盐哈希；不保存明文。
-- AI API Key 使用 Electron `safeStorage`（Windows DPAPI）加密，渲染层不可见、不写入日志。
+- ConTeam 使用 Electron `safeStorage`（Windows DPAPI）保存 AI、搜索和 Agent 凭据。备份会移除 Agent 凭据和连接验证状态，活动的 AI 工作在备份中置为暂停。
+- AI 工作仅将你填写的任务与验收要求交给已选 Agent。开启托管后，ConTeam 还会将该任务的交付回执和选定成果的文本片段发送给审阅模型。
 - **资产金额等业务数据为本地明文 JSON**（未做整库加密），请保管好 Windows 账户与备份文件。
 - 仅在使用 AI 功能时，必要的资产/消费/计划摘要会发送给用户配置的 AI 服务商；实际发送范围可在设置中预览。
 - 用户备份/导出不包含密码哈希与 API Key；`data.json.bak` 是崩溃恢复文件，可能含加密 Key，不属于用户备份。
@@ -282,7 +261,7 @@ release/ConTeam-1.5.0-portable.exe
 - 桌宠在登录成功后出现；退出登录后隐藏。
 - 系统通知在未签名便携版上可能被系统限制，**桌宠气泡是主提醒通道**。
 - **V1.4.4 已支持储蓄余额与收支联动，尚未实现持仓成本/已实现收益、负债、退款/转账/买卖/分红等完整账本规则**；经济 PDF 会明确标注这些章节未启用，不会用占位数据伪造。
-- 智谱 GLM-4.7-Flash 等思考模型会先消耗 reasoning token；默认关闭思考可保证正文。若手动切回服务商默认，遇到空正文时客户端会自动尝试关闭思考并提高预算，但可能产生额外费用。
+- 智谱 GLM-4.7-Flash 等思考模型会先消耗推理用量。遇到空正文时，客户端可尝试关闭思考并提高输出预算，重试可能产生额外用量。
 - 免费模型可能返回 429（访问量/额度限制）；错误会直接提示，不计为「空回复」。
 - 储蓄参考利率是内置整理值（截至 2026-11，六大行/招商/邮储），可能随银行调整而滞后；必须由用户确认，其他银行/大额存单等请手动填写实际利率。
 - 场外基金没有交易所实时价，按 T+1 净值估值；盘中估值接口不稳定，取不到时显示最新净值并标注日期；货币基金按 1 元净值、以万份收益展示。
@@ -319,10 +298,6 @@ resources/              # 托盘/窗口图标（extraResources）
 
 ## 版本
 
-V1.5.0 · 2026-12-09
+V1.5.1 · 2026-12-10
 
 > 本地目录 `期望/` 仅保留在工作区，通过 `.git/info/exclude` 排除；`.claude/settings.json` 纳入版本库以共享 Claude Code 的 git 守卫规则，个人配置 `.claude/settings.local.json` 已在 `.gitignore` 中忽略。
-
-## V1.4.4 需求细化与验收
-
-详见 [本次需求与验收说明](docs/V1.4.4-需求与验收.md)；V1.4 至 V1.4.3 的需求说明保留在 docs 中。Windows exe 仍需在目标 Windows 电脑完成运行验收。

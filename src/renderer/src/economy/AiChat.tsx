@@ -4,10 +4,11 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Bot, History, Plus, RotateCcw, Send, Settings2, Square, Trash2, User } from 'lucide-react'
 import type { ChatArchive, ConKind } from '@shared/types'
 import { CON_LABELS } from '@shared/memory'
+import { CHAT_INPUT_CHARS } from '@shared/chat'
 import { api, errorText } from '../lib/api'
 import { useApp } from '../lib/store'
 import { formatDateTime, formatTime } from '../lib/format'
-import { Badge, Button, Card, IconButton, Modal, TextInput } from '../components/ui'
+import { Badge, Button, Card, IconButton, Modal } from '../components/ui'
 import { AiActionPanel } from '../components/AiActionPanel'
 import { AttachmentPreview, ChatSources, ChatToolButtons, useChatTools } from '../components/AiChatTools'
 
@@ -59,8 +60,9 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
         : SUGGESTIONS
 
   const send = async (): Promise<void> => {
-    const text = input.trim()
-    if (!text || pendingSend.current || activeStreaming) return
+    const original = input
+    const text = input.trim() || (tools.attachment ? t('请阅读并概述这个文本附件。') : '')
+    if (!text || tools.choosing || pendingSend.current || activeStreaming) return
     if (!hasKey) {
       openModal({ kind: 'settings', tab: 'ai' })
       showToast(t('请先配置 AI API Key'), 'info')
@@ -73,7 +75,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
     }
     pendingSend.current = true
     setSending(true)
-    const options = tools.take()
+    const { options, restore } = tools.take()
     setInput('')
     const sentVersion = inputVersion.current
     let accepted = false
@@ -90,7 +92,10 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
     } catch (error) {
       showToast(errorText(error), 'error')
     } finally {
-      if (!accepted && inputVersion.current === sentVersion) setInput(text)
+      if (!accepted) {
+        if (inputVersion.current === sentVersion) setInput(original)
+        restore()
+      }
       pendingSend.current = false
       setSending(false)
     }
@@ -248,7 +253,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                   </PrivateRegion>
                   {message.truncated ? (
                     <span className="chat-truncated">
-                      {t('输出可能不完整 · 可重试或关闭思考模式')}
+                      {t('服务返回的回复可能不完整。你可以要求继续。')}
                     </span>
                   ) : null}
                   <span className="chat-time">{formatTime(message.createdAt)}</span>
@@ -304,9 +309,12 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
               <div className="ai-tool-row"><ChatToolButtons tools={tools} /></div>
               <AttachmentPreview tools={tools} />
               <div className="chat-input-row">
-              <TextInput
+              <textarea
+                className="input textarea"
+                rows={2}
+                maxLength={CHAT_INPUT_CHARS}
                 value={input}
-                onChange={setInput}
+                onChange={(event) => setInput(event.target.value)}
                 placeholder={
                   con === 'diet'
                     ? t('问问食谱营养与每日搭配…')
@@ -334,7 +342,7 @@ export function AiChat({ con = 'economy' }: { con?: ConKind }): React.ReactEleme
                 <Button
                   icon={<Send size={15} />}
                   loading={sending}
-                  disabled={Boolean(activeStreaming)}
+                  disabled={Boolean(activeStreaming || tools.choosing || (!input.trim() && !tools.attachment))}
                   onClick={() => void send()}
                 >
                   {t('发送')}

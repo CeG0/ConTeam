@@ -48,6 +48,7 @@ import { PlanRecordDialog } from './PlanRecordDialog'
 import { PlanPrivacyRow, PlanRowTitle } from './PlanPrivacyRow'
 import { completionSummary } from '@shared/planRecords'
 import { AiChat } from '../economy/AiChat'
+import { AiWorkBoard } from './AiWorkBoard'
 
 function WeekBars(): React.ReactElement {
   const state = useApp((store) => store.state)
@@ -250,6 +251,14 @@ export function PlansPage(): React.ReactElement {
     }
   }
 
+  const openCompletion = (item: PlanCheckItem): void => {
+    if (state.plans.some((plan) => plan.id === item.planId && plan.aiWork)) {
+      openModal({ kind: 'ai-work', planId: item.planId, date: item.date })
+    } else {
+      setRecordDialog({ item, mode: 'complete' })
+    }
+  }
+
   const onAction = (item: PlanCheckItem, action: string): void => {
     if (action === 'edit-plan') {
       const plan = state.plans.find((entry) => entry.id === item.planId)
@@ -262,7 +271,7 @@ export function PlansPage(): React.ReactElement {
     }
     if (!action) return
     if (action === 'complete') {
-      setRecordDialog({ item, mode: 'complete' })
+      openCompletion(item)
     } else if (action === 'edit-note') {
       setRecordDialog({ item, mode: 'edit' })
     } else if (action === 'reset') {
@@ -407,6 +416,8 @@ export function PlansPage(): React.ReactElement {
         </div>
       </div>
 
+      <AiWorkBoard />
+
       <div className="plan-stats">
         <Card className="plan-stat">
           <span className="stat-icon">
@@ -519,7 +530,7 @@ export function PlansPage(): React.ReactElement {
                       }
                       onClick={() => {
                         if (item.status === 'done') void updateStatus(item, 'pending')
-                        else setRecordDialog({ item, mode: 'complete' })
+                        else openCompletion(item)
                       }}
                     >
                       {item.status === 'done' ? <Check size={14} /> : null}
@@ -664,7 +675,7 @@ export function PlansPage(): React.ReactElement {
                       type="button"
                       className="check"
                       disabled={busyKey === key}
-                      onClick={() => setRecordDialog({ item, mode: 'complete' })}
+                      onClick={() => openCompletion(item)}
                     >
                       <Check size={14} />
                     </button>
@@ -719,7 +730,7 @@ export function PlansPage(): React.ReactElement {
                       type="button"
                       className="check"
                       disabled={busyKey === key}
-                      onClick={() => setRecordDialog({ item, mode: 'complete' })}
+                      onClick={() => openCompletion(item)}
                     >
                       <Check size={14} />
                     </button>

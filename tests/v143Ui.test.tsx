@@ -9,7 +9,7 @@ const mock = vi.hoisted(() => ({
     finance: { addTransaction: vi.fn() },
     state: { updateSettings: vi.fn(), setPrivacyScope: vi.fn() },
     market: { search: vi.fn() },
-    ai: { diagnostics: vi.fn() }
+    ai: { diagnostics: vi.fn(), send: vi.fn(), chooseAttachment: vi.fn() }
   }
 }))
 vi.mock('../src/renderer/src/lib/api', () => ({
@@ -25,6 +25,7 @@ vi.mock('../src/renderer/src/components/EChart', () => ({
 }))
 import { useApp } from '../src/renderer/src/lib/store'
 import { AssetTable } from '../src/renderer/src/economy/AssetTable'
+import { AiChat } from '../src/renderer/src/economy/AiChat'
 import { OverviewTab } from '../src/renderer/src/economy/OverviewTab'
 import { TransactionModal } from '../src/renderer/src/economy/TransactionModal'
 import { AssetModal } from '../src/renderer/src/economy/AssetModal'
@@ -47,6 +48,7 @@ function setup(hidden = false, language: AppLanguage = 'zh-CN'): PublicState {
   const value: PublicState = {
     ...state,
     settings: state.settings as any,
+    aiWork: undefined,
     username: 'User',
     derived: buildDerived(state)
   }
@@ -81,6 +83,41 @@ afterEach(() => {
 })
 
 describe('V1.4.3 local privacy controls', () => {
+  it('places the AI write lock beside edit and leaves amount visibility in its own cell', () => {
+    const state = setup(true)
+    assets(state)
+    render(<AssetTable />)
+    const row = screen.getByText('Account 1').closest('tr')!
+    const lock = within(row).getByRole('button', { name: '锁定 AI 写入' })
+    const edit = within(row).getByRole('button', { name: '编辑' })
+    const eye = within(row).getByRole('button', { name: '显示Account 1' })
+    expect(lock.nextElementSibling).toBe(edit)
+    expect(lock.closest('td')).not.toBe(eye.closest('td'))
+    expect(lock.classList.contains('icon-btn')).toBe(true)
+  })
+
+  it('sends an attachment by itself and preserves a draft while the request is pending', async () => {
+    const state = setup()
+    state.settings.ai.hasKey = true
+    state.settings.ai.consentAt = '2026-12-10T00:00:00Z'
+    useApp.setState({ streaming: null })
+    let fail!: (result: { error: string }) => void
+    mock.api.ai.chooseAttachment.mockResolvedValue({ name: 'brief.md', token: 'attachment', text: 'A brief' })
+    mock.api.ai.send.mockImplementation(() => new Promise((resolve) => { fail = resolve }))
+    render(<AiChat />)
+    fireEvent.click(screen.getByRole('button', { name: '文本附件' }))
+    expect(await screen.findByText('brief.md')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(mock.api.ai.send).toHaveBeenCalledWith('请阅读并概述这个文本附件。', 'economy', {
+      attachment: 'attachment', webSearch: false
+    })
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: 'Next question' } })
+    await act(async () => fail({ error: 'Temporary failure' }))
+    expect(input.value).toBe('Next question')
+    expect(screen.getByText('brief.md')).toBeTruthy()
+  })
+
   it('remembers a row across navigation and resets the override on preference changes and locking', () => {
     const state = setup(true)
     assets(state)

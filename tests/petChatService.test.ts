@@ -4,7 +4,7 @@ import { PetChatService } from '../src/main/petChatService'
 import { buildDerived } from '../src/main/portfolio'
 import { testState } from './fixtures'
 import { setLanguage } from '../src/shared/i18n'
-import { petName, petSettingText, normalizePetChat } from '../src/shared/petChat'
+import { petName, petSettingText, normalizePetChat, PET_REPLY_LIMIT } from '../src/shared/petChat'
 import type { AppState, Settings } from '../src/shared/types'
 import type { AiMessage } from '../src/shared/prompts'
 function setup() {
@@ -233,10 +233,14 @@ describe('desktop companion conversations', () => {
   })
   it('retains bounded history and marks a shortened oversized reply', async () => {
     const h = setup()
-    h.complete.mockResolvedValue('x'.repeat(6100))
+    h.complete.mockResolvedValueOnce('x'.repeat(6100))
+    await h.service.send('Long response')
+    expect(h.state.petChat.at(-1)?.content).toHaveLength(6100)
+    expect(h.state.petChat.at(-1)?.truncated).toBeUndefined()
+    h.complete.mockResolvedValue('x'.repeat(PET_REPLY_LIMIT + 100))
     for (let i = 0; i < 32; i++) await h.service.send(String(i))
     expect(h.state.petChat).toHaveLength(60)
-    expect(h.state.petChat.at(-1)?.content).toHaveLength(6000)
+    expect(h.state.petChat.at(-1)?.content).toHaveLength(PET_REPLY_LIMIT)
     expect(h.state.petChat.at(-1)?.truncated).toBe(true)
   })
 })

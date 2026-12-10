@@ -23,7 +23,7 @@ const today = localDateKey()
 function setup() {
   const plan: Plan = { id: 'p', title: '日计划也能编辑', kind: 'daily', startDate: today, frequency: { type: 'once' }, project: '写作', archived: false, createdAt: new Date().toISOString() }
   const state = testState({ plans: [plan] })
-  const publicState: PublicState = { ...state, username: 'qa', settings: testSettings(), derived: buildDerived(state) }
+  const publicState: PublicState = { ...state, aiWork: undefined, username: 'qa', settings: testSettings(), derived: buildDerived(state) }
   useApp.setState({ state: publicState, modal: null, toast: null })
   mocks.plans.upsert.mockResolvedValue(publicState)
   mocks.plans.saveRecord.mockResolvedValue(publicState)

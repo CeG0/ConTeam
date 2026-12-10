@@ -43,6 +43,7 @@ export function NotificationCenter({
   }
 
   const openItem = async (id: string, page?: string): Promise<void> => {
+    const item = notifications.find((row) => row.id === id)
     try {
       const next = await api.notifications.markRead([id], false)
       setState(next)
@@ -53,6 +54,9 @@ export function NotificationCenter({
       setView('economy')
     } else if (page === 'plans' || page === 'health') {
       setView(page)
+      if (item?.planId && item.date && item.dedupeKey?.startsWith('ai-work:')) {
+        openModal({ kind: 'ai-work', planId: item.planId, date: item.date })
+      }
     } else if (page === 'settings') {
       openModal({ kind: 'settings' })
     }

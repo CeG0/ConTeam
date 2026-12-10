@@ -1,11 +1,13 @@
 import { t } from './i18n'
 import { PET_BUILTINS } from './pets'
+import { normalizeChatSources } from './aiContracts'
 import type { ChatMessage, ConKind, PetSettings } from './types'
 
 export const PET_NAME_LIMIT = 24
 export const PET_PROMPT_LIMIT = 4000
 export const PET_MESSAGE_LIMIT = 1000
-export const PET_REPLY_LIMIT = 6000
+export const PET_REPLY_LIMIT = 32_000
+export const PET_REPLY_TOKENS = 3072
 export const PET_HISTORY_LIMIT = 60
 
 export function associatedPetCon(pet: Pick<PetSettings, 'mode' | 'activeMode'>): ConKind {
@@ -47,6 +49,8 @@ export function normalizePetChat(raw: unknown): ChatMessage[] {
       createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
       contextKey: typeof item.contextKey === 'string' ? item.contextKey : undefined,
       truncated: item.truncated === true || undefined,
-      attachmentName: typeof item.attachmentName === 'string' ? item.attachmentName.slice(0, 160) : undefined
+      attachmentName: typeof item.attachmentName === 'string' ? item.attachmentName.slice(0, 160) : undefined,
+      sources: normalizeChatSources(item.sources),
+      searchedAt: typeof item.searchedAt === 'string' ? item.searchedAt : undefined
     }))
 }

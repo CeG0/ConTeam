@@ -3,7 +3,7 @@ import { readdir, rm, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AppState, BackupEntry, PersistedData } from '../shared/types'
-import { sanitizeStateForBackup } from '../shared/backup'
+import { sanitizeImportedAiWork, sanitizeStateForBackup } from '../shared/backup'
 import { SCHEMA_VERSION } from './defaults'
 import { ensureDataDirs, paths } from './paths'
 import { migratePersistedData } from './migrations'
@@ -217,6 +217,7 @@ export class BackupService {
       ]))
     }
     if (migrated.aiAutomation) migrated.aiAutomation.proposals = []
+    migrated.aiWork = sanitizeImportedAiWork(migrated.aiWork)
     if (
       !migrated.settings.pet.customImage ||
       !existsSync(migrated.settings.pet.customImage)

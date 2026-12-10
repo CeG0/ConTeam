@@ -11,6 +11,7 @@ import { cnyToDisplay, displayCode, rateToCNY, round2 } from '../shared/money'
 import { buildPortfolioHistory } from '../shared/portfolioHistory'
 import { decryptSecret, maskSecret } from './security'
 import { publicSearch } from './aiWebSearch'
+import { publicAiWork } from './aiWorkState'
 
 export function revaluateAssets(state: AppState): void {
   for (const asset of state.assets) {
@@ -186,6 +187,7 @@ export function buildPublicState(state: AppState, username: string, now = new Da
     notifications: state.notifications,
     aiActions: state.aiAutomation?.proposals.map(({ fingerprint: _version, contextKey: _permissions, ...proposal }) => proposal),
     aiLocks: state.aiAutomation?.locks,
+    aiWork: publicAiWork(state),
     derived: buildDerived(state, now, history)
   }
 }

@@ -443,6 +443,7 @@ interface ReplyOptions {
   signal?: AbortSignal
   disableThinking?: boolean
   allowRetry?: boolean
+  onIncomplete?: () => void
   kind?: AiDiagnostic['kind']
   requestId?: string
   attempt?: number
@@ -686,6 +687,13 @@ export class AiService {
     }
     const firstText = first.reply.content.trim()
     const firstIncomplete = isIncompleteReply(first.reply, firstMax)
+    const incomplete = (text: string): string => {
+      if (options.onIncomplete) {
+        options.onIncomplete()
+        return text
+      }
+      return t("{0}\n\n（输出可能不完整：达到 max_tokens 上限）", {"0": text})
+    }
     if (
       first.reply.finishReason === 'content_filter' ||
       first.reply.finishReason === 'sensitive'
@@ -696,17 +704,21 @@ export class AiService {
     if (!firstText && (options.allowRetry === false || !this.shouldRetryEmpty(first.reply))) {
       throw this.emptyError(first.reply, first.attempt)
     }
-    if (options.allowRetry === false && firstText) {
-      return t("{0}\n\n（输出可能不完整：达到 max_tokens 上限）", {"0": firstText})
-    }
+    if (options.allowRetry === false && firstText) return incomplete(firstText)
 
     const secondMax = Math.max(3000, (options.maxTokens ?? 900) * 3)
-    const second = await this.requestReplyOnce(settings, messages, {
-      ...options,
-      maxTokens: secondMax,
-      disableThinking: true,
-      attempt: 2
-    })
+    let second: Awaited<ReturnType<AiService['requestReplyOnce']>>
+    try {
+      second = await this.requestReplyOnce(settings, messages, {
+        ...options,
+        maxTokens: secondMax,
+        disableThinking: true,
+        attempt: 2
+      })
+    } catch (error) {
+      if (firstText && !options.signal?.aborted) return incomplete(firstText)
+      throw error
+    }
     if (second.reply.refusal) {
       throw new AiRequestError(t("模型拒绝了本次请求，请调整问题内容"))
     }
@@ -714,12 +726,7 @@ export class AiService {
     if (secondText && !isIncompleteReply(second.reply, secondMax)) {
       return secondText
     }
-    if (secondText) {
-      return t("{0}\n\n（输出达到长度上限，可能不完整；已尝试关闭思考模式）", {"0": secondText})
-    }
-    if (firstText) {
-      return t("{0}\n\n（输出可能不完整：达到 max_tokens 上限）", {"0": firstText})
-    }
+    if (secondText || firstText) return incomplete(secondText.length >= firstText.length ? secondText : firstText)
     throw this.emptyError(second.reply, second.attempt)
   }
 
@@ -902,6 +909,11 @@ export class AiService {
         const fallbackText = fallback.reply.content.trim()
         if (fallbackText) {
           const fallbackIncomplete = isIncompleteReply(fallback.reply, fallbackMax)
+          const partial = streamResult?.content.trim() || ''
+          if (fallbackIncomplete && partial.length > fallbackText.length) {
+            this.lastStreamIncomplete = true
+            return partial
+          }
           push(fallbackText)
           this.lastStreamIncomplete = fallbackIncomplete
           return fallbackText

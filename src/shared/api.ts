@@ -198,6 +198,16 @@ export interface ConTeamApi {
     save(token: string): Promise<import('./reportTypes').ReportSaveResult>
     discard(token: string): Promise<void>
   }
+  aiWork: {
+    saveConnection(input: import('./aiWork').AiWorkConnectionInput): Promise<PublicState>
+    testConnection(id: string): Promise<PublicState>
+    removeConnection(id: string): Promise<PublicState>
+    choosePath(kind: 'executable' | 'workspace'): Promise<string | undefined>
+    dispatch(planId: string, date: string): Promise<PublicState>
+    adopt(input: import('./aiWork').AiWorkAdoption): Promise<PublicState>
+    decide(id: string, action: import('./aiWork').AiWorkDecision, note?: string): Promise<PublicState>
+    showArtifact(id: string, path: string): Promise<void>
+  }
   ai: {
     saveConfig(update: NonNullable<SettingsUpdate['ai']>): Promise<PublicState>
     test(): Promise<AiTestResult>
